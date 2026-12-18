@@ -1,0 +1,7 @@
+{
+  "compilerOptions": {
+    "target": "esnext", "module": "nodenext", "types": ["node"], "strict": true,
+    "noEmit": true, "allowImportingTsExtensions": true, "skipLibCheck": true
+  },
+  "include": ["apps/api/src/**/*.ts", "apps/worker/src/**/*.ts", "apps/runner/src/instrument.ts", "apps/runner/src/egress.ts", "packages/observe/src/**/*.ts", "packages/contracts/src/**/*.ts", "packages/engine/src/**/*.ts", "packages/db/**/*.ts", "tests/e2e/**/*.ts"]
+}

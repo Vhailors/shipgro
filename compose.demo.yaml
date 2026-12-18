@@ -1,0 +1,55 @@
+# The demo's additions to compose.yaml, used only by `npm run demo` (apps/demo/src/demo.ts), which writes everything
+# under DEMO_HOME (.runtime/demo) and passes these settings. It adds the local Git server, gives the API Git and the
+# demo App's key for Ship it, and points Ship it, Tend and Grow at that server instead of GitHub and the web.
+services:
+  api:
+    image: shipgro-runner:local
+    pull_policy: build
+    build: apps/runner
+    # 18083 is the local Git server's pull request pages (apps/demo/src/forge.ts), which listens in this network.
+    ports: ['127.0.0.1:18083:8137']
+    volumes:
+      - ${DEMO_HOME:?run npm run demo}/app.pem:/run/demo/app.pem:ro
+    environment:
+      SHIP_APP_ID: ${DEMO_APP_ID:-}
+      SHIP_APP_KEY_FILE: /run/demo/app.pem
+      SHIP_GITHUB_API_STUB: http://127.0.0.1:8137
+      SHIP_GITHUB_GIT_STUB: http://127.0.0.1:8137
+      TEND_PREVIEW_ORIGIN: http://127.0.0.1:8137
+      GROW_LOCAL_STUB_ORIGIN: http://127.0.0.1:8137
+  forge:
+    image: shipgro-runner:local
+    pull_policy: build
+    build: apps/runner
+    depends_on:
+      api: {condition: service_started}
+    network_mode: service:api
+    user: ${RUNNER_UID:-1000}:${RUNNER_UID:-1000}
+    working_dir: /app
+    volumes:
+      - ./packages/tend:/app/packages/tend:ro
+      - ./packages/integrations:/app/packages/integrations:ro
+      - ./apps/demo:/app/apps/demo:ro
+      - ${DEMO_HOME:?run npm run demo}/forge:/forge
+    environment:
+      FORGE_ROOT: /forge
+      FORGE_PAGE_ORIGIN: http://localhost:18083
+      SHIP_APP_ID: ${DEMO_APP_ID:-}
+      TEND_INSTALLATION_ID:
+      TEND_REPOSITORY_ID:
+      TEND_CHECK_APP:
+      TEND_CHECK_NAME:
+      TEND_WEBHOOK_SECRET:
+    command: [node, apps/demo/src/forge.ts]
+    healthcheck:
+      test: [CMD, node, -e, "fetch('http://127.0.0.1:8137/').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+      interval: 2s
+      retries: 30
+configs:
+  seed:
+    content: |
+      INSERT INTO tenants VALUES ('aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa');
+      INSERT INTO projects(tenant_id,id,name) VALUES ('aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa','bbbbbbbb-bbbb-4bbb-bbbb-bbbbbbbbbbbb','preview');
+      INSERT INTO memberships VALUES ('aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa','bbbbbbbb-bbbb-4bbb-bbbb-bbbbbbbbbbbb','cccccccc-cccc-4ccc-accc-cccccccccccc','owner');
+      INSERT INTO projects(tenant_id,id,name) VALUES ('aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa','dddddddd-dddd-4ddd-addd-dddddddddddd','demo-site');
+      INSERT INTO memberships VALUES ('aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa','dddddddd-dddd-4ddd-addd-dddddddddddd','cccccccc-cccc-4ccc-accc-cccccccccccc','owner');

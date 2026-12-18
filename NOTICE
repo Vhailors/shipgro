@@ -1,0 +1,22 @@
+ShipGro
+Copyright (c) 2026 The ShipGro authors
+
+ShipGro is free software: you can redistribute it and/or modify it under the
+terms of the GNU Affero General Public License, version 3, as published by the
+Free Software Foundation (see LICENSE). It is distributed in the hope that it
+will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+
+Everything in this repository is under that licence except the parts below,
+which keep their own licences:
+
+- packages/contracts/src/receipt.ts, the ship receipt format: MIT License
+  (packages/contracts/LICENSE-MIT), so other tools can read and write receipts.
+
+- packages/engine: contains code derived from YAAO under the Apache License,
+  Version 2.0 (packages/engine/LICENSE). packages/engine/NOTICE names the
+  derived files; each says at its top what was changed.
+
+- Fonts under the SIL Open Font License 1.1, each beside its licence file:
+  Geist, Geist Mono, Bricolage Grotesque and VT323, in apps/web/public/fonts
+  and apps/mobile/assets/fonts.

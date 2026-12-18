@@ -1,0 +1,23 @@
+# ADR 0008: Run a change through four agent roles in the runner's sandbox
+
+- Status: accepted
+- Date: 2026-12-18
+
+## Context
+
+The project room gave each stage a terminal, but a person had to drive every agent by hand and only Codex could run (PR-11). The website promises a planner, a builder, a reviewer and a tester, different agents side by side, and several changes in flight. An earlier workflow engine, YAAO, already validated bounded agent graphs, ran review branches side by side and journaled every step; it is under the Apache License 2.0 and its owner folded it into Shipgro.
+
+## Decision
+
+- `packages/engine` holds the engine. `workflow.ts` and `engine.ts` are derived from YAAO, with its licence and a `NOTICE` kept in the package; each file says what changed. The graph validator keeps YAAO's rules: one edge per outcome, every node reachable, every cycle bounded, branches read-only and settling at their join.
+- A run is the role workflow of one change: the planner hands to the builder, the builder's diff goes to the reviewer and the tester side by side, and a person approves or rejects at a gate. An owner or operator chooses the agent of each role, Codex, Claude Code or the scripted agent, when starting the run. The scripted agent (`apps/demo/agent.sh`) runs no model: it plays each role from a fixed script, so `npm run demo` can show a whole run without an account. A role's agent must be one the paired runner reports as supported. A change has at most one unfinished run.
+- Runs live in Postgres: `engine_runs` holds each run's cursor, moved only by a write that names the sequence it read, and `engine_events` is the run's timeline, append-only under the same trigger as the change timeline. The API creates both tables before its first engine read. They are separate from `timeline`, which holds exactly one `change.created` event per change and is read that way.
+- The API never runs an agent. Each step waits in the API until the runner's poll reports a free slot; the runner's sessions and steps share one slot pool, bounded by `RUNNER_MAX_SESSIONS`, its CPUs and free memory. So several changes run at once, up to the runner's slots, and a step the runner never answers fails after its own time limit.
+- Each step runs in a sandbox of its own under ADR 0001: a worktree of the run's starting commit with the run's saved diff applied, mounted read-only and copied into a 64 MB work area, an internal network whose only exit is an egress proxy admitting the step's agent's one model host, and the agent's credential file mounted read-only. Codex reaches only `api.openai.com`; Claude Code reaches only `api.anthropic.com`; the scripted agent reaches no host, and its receipt names none. The agent reads its prompt on standard input and runs without its own permission prompts, since the container is the boundary. A read step's edits are discarded; a writing step's work area leaves only as a diff of at most 1 MiB with its credential values removed, stored as an artifact of the change and posted to the review thread, where Ship it (ADR 0007) can take it.
+- Handoffs travel the project room's message relay with its budgets and depth limit. A run opens its thread with a message to the planner carrying the relay's whole budget of eight. Each step's reply goes on as a child of the message it read, to the next role's stage; two targets split what the parent has left after one hop each. A hop the relay redirects to a person, because its budget is spent, fails the run. A reviewer's and a tester's verdicts go to a person, and the step fails unless its reply ends `VERDICT: pass`.
+- Every step that started a sandbox ends with a containment receipt, which the runner writes as it removes the sandbox and the API appends to the run's timeline. It names the agent, the session and proxy image digests, the starting commit, the one allowed host, each connection the proxy refused as the agent named it, the work-area files whose credential values were removed, and the diff's SHA-256 and size, or none for a read step. It holds no credential and no file content.
+- An API that restarts marks runs it left mid-step as interrupted; a person starts a new run.
+
+## Consequences
+
+Different agents can share one change, and several changes can be built at once, with no route out of a step but its own agent's model host. A receipt shows what a step tried to reach and what was taken out of its work, so a reviewer need not take the agent's word for it. The engine has no repair loop yet: a failed review ends the run, and the next run starts from the change again. YAAO's skills, MCP tool gate, owner questions and interrupted-run inspection were not brought in; they need their own boundary decisions here first.

@@ -1,0 +1,216 @@
+// `npm run demo`: from a clean clone to a first agent run with one command. It seeds a demo site's repository on a
+// local Git server, starts the stack with a paired runner (compose.yaml and compose.demo.yaml), then drives one change
+// through Build (a scripted agent as planner, builder, reviewer and tester), Ship it (a draft pull request on the local
+// Git server), Tend (the pull request's commit check, then a promotion to the local preview) and Grow (the released
+// page's audit and a campaign draft), and prints the project room's link. It imports only Node, so the host needs no
+// installed packages: Docker, Git and Node run it.
+import { execFileSync, spawnSync } from "node:child_process";
+import { generateKeyPairSync, randomBytes, randomUUID } from "node:crypto";
+import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { createConnection } from "node:net";
+import { join, resolve } from "node:path";
+import { setTimeout as wait } from "node:timers/promises";
+
+const started = Date.now();
+const source = resolve(import.meta.dirname, "../../.."),
+  home = resolve(process.env.DEMO_HOME ?? join(source, ".runtime/demo")),
+  tenant = "aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa",
+  project = "dddddddd-dddd-4ddd-addd-dddddddddddd",
+  api = "http://localhost:18080",
+  room = `http://localhost:18081/projects/${project}?tenant=${tenant}`,
+  forgePages = "http://localhost:18083",
+  composeArgs = ["compose", "-p", "loop-demo", "-f", join(source, "compose.yaml"), "-f", join(source, "compose.demo.yaml"), "--profile", "runner"];
+
+const elapsed = () => `${Math.round((Date.now() - started) / 1000)}s`;
+const say = (line: string) => console.log(`[demo ${elapsed().padStart(4)}] ${line}`);
+function fail(message: string): never {
+  console.error(`\nThe demo stopped: ${message}`);
+  console.error(`Its services keep running for a look: docker compose -p loop-demo logs. Stop them with npm run demo -- stop.`);
+  process.exit(1);
+}
+const git = (cwd: string, ...args: string[]) =>
+  execFileSync("git", ["-C", cwd, ...args], {
+    encoding: "utf8",
+    env: {
+      PATH: process.env.PATH,
+      HOME: home,
+      GIT_CONFIG_NOSYSTEM: "1",
+      GIT_CONFIG_GLOBAL: "/dev/null",
+      GIT_AUTHOR_NAME: "ShipGro demo",
+      GIT_AUTHOR_EMAIL: "demo@shipgro.invalid",
+      GIT_COMMITTER_NAME: "ShipGro demo",
+      GIT_COMMITTER_EMAIL: "demo@shipgro.invalid",
+    },
+  }).trim();
+const compose = (args: string[], env: NodeJS.ProcessEnv) => spawnSync("docker", [...composeArgs, ...args], { stdio: "inherit", env: { ...process.env, ...env } }).status;
+
+if (process.argv[2] === "stop") {
+  process.exit(compose(["down", "--remove-orphans"], { DEMO_HOME: home }) ?? 1);
+}
+
+// 1. What the host needs: Docker with Compose, Git, and the five local ports free.
+for (const [tool, args] of [["docker", ["compose", "version", "--short"]], ["git", ["--version"]]] as const)
+  if (spawnSync(tool, args, { stdio: "ignore" }).status !== 0) fail(`${tool} ${args[0]} did not answer; install it and run npm run demo again.`);
+const busy = async (port: number) =>
+  new Promise<boolean>((ok) => {
+    const s = createConnection({ port, host: "127.0.0.1" }, () => (s.destroy(), ok(true)));
+    s.on("error", () => ok(false));
+  });
+const running = spawnSync("docker", [...composeArgs, "ps", "-q", "api"], { encoding: "utf8", env: { ...process.env, DEMO_HOME: home } }).stdout?.trim();
+if (!running)
+  for (const port of [18080, 18081, 18082, 18083, 18181])
+    if (await busy(port)) fail(`port ${port} is in use. Stop what uses it (npm run selfhost uses the same ports: docker compose down) and run npm run demo again.`);
+
+// 2. The demo's own files, made once under .runtime/demo: settings, the App key, the Git server's repository, the
+// runner's clone of it, the runner's state and the scripted agent.
+mkdirSync(home, { recursive: true, mode: 0o700 });
+const settingsFile = join(home, "demo.json");
+if (!existsSync(settingsFile))
+  writeFileSync(settingsFile, JSON.stringify({ pair: randomBytes(32).toString("hex"), hook: randomBytes(32).toString("hex") }), { mode: 0o600 });
+const settings = JSON.parse(readFileSync(settingsFile, "utf8")) as { pair: string; hook: string };
+if (!existsSync(join(home, "app.pem"))) {
+  const pair = generateKeyPairSync("rsa", { modulusLength: 2048 });
+  writeFileSync(join(home, "app.pem"), pair.privateKey.export({ type: "pkcs1", format: "pem" }), { mode: 0o600 });
+  mkdirSync(join(home, "forge"), { recursive: true });
+  writeFileSync(join(home, "forge", "app.pub"), pair.publicKey.export({ type: "spki", format: "pem" }));
+}
+const bare = join(home, "forge", "acme", "demo-site.git"),
+  clone = join(home, "project");
+if (!existsSync(bare)) {
+  mkdirSync(bare, { recursive: true });
+  git(bare, "init", "-q", "--bare", "-b", "master");
+  // Ship it fetches its run's starting commit by id, as GitHub serves it, and pushes the change's branch.
+  git(bare, "config", "uploadpack.allowAnySHA1InWant", "true");
+  git(bare, "config", "http.receivepack", "true");
+}
+if (!existsSync(clone)) {
+  git(home, "clone", "-q", bare, clone);
+  for (const file of ["index.html", "check.sh"]) copyFileSync(join(source, "apps/demo/site", file), join(clone, file));
+  chmodSync(join(clone, "check.sh"), 0o755);
+  git(clone, "add", "index.html", "check.sh");
+  git(clone, "commit", "-q", "-m", "Acme signup page");
+  git(clone, "push", "-q", "origin", "HEAD:master");
+}
+mkdirSync(join(home, "state"), { recursive: true, mode: 0o700 });
+copyFileSync(join(source, "apps/demo/agent.sh"), join(home, "agent"));
+chmodSync(join(home, "agent"), 0o755);
+
+const uid = process.getuid?.() ?? 1000;
+const env: NodeJS.ProcessEnv = {
+  DEMO_HOME: home,
+  DEMO_APP_ID: "1",
+  RUNNER_HOME: home,
+  RUNNER_UID: String(uid),
+  DOCKER_GID: String(existsSync("/var/run/docker.sock") ? statSync("/var/run/docker.sock").gid : fail("the runner needs Docker's socket at /var/run/docker.sock, as on a standard Linux install.")),
+  RUNNER_PAIR_KEY: settings.pair,
+  RUNNER_TENANT: tenant,
+  RUNNER_PROJECT: project,
+  RUNNER_REPO: clone,
+  RUNNER_STATE: join(home, "state"),
+  RUNNER_SCRIPTED_AGENT: join(home, "agent"),
+  RUNNER_MAX_SESSIONS: "2",
+  TEND_TENANT: tenant,
+  TEND_PROJECT: project,
+  TEND_INSTALLATION_ID: "1",
+  TEND_REPOSITORY_ID: "1",
+  TEND_CHECK_APP: "1",
+  TEND_CHECK_NAME: "page-meta",
+  TEND_WEBHOOK_SECRET: settings.hook,
+  GROW_TENANT: tenant,
+  GROW_PROJECT: project,
+  GROW_TEST_ACCOUNT: "demo",
+  // Campaign visit links point at the API's public listener, on this machine only.
+  PUBLIC_LINK_ORIGIN: "http://127.0.0.1:18082",
+};
+
+// 3. The stack: database, object store, identity, API, worker, web app, runner and the local Git server.
+say("Starting the stack with Docker Compose. A first start pulls images, installs packages and builds the web app.");
+if (compose(["up", "-d", "--build", "--wait", "--wait-timeout", "900"], env) !== 0) fail("Docker Compose could not start the stack.");
+say("The stack is up.");
+
+// 4. Sign in as the sample owner, through the local identity realm's demo client.
+const grant = await fetch("http://localhost:18181/realms/loop/protocol/openid-connect/token", {
+  method: "POST",
+  body: new URLSearchParams({ grant_type: "password", client_id: "loop-demo", username: "preview", password: "local-preview-only" }),
+}).catch(() => undefined);
+const token = grant?.ok ? ((await grant.json()) as { access_token: string }).access_token : fail("the identity service gave no token for the sample owner.");
+async function call<T>(route: string, data?: unknown): Promise<T> {
+  const r = await fetch(`${api}/projects/${tenant}/${project}/${route}`, {
+    method: data === undefined ? "GET" : "POST",
+    headers: { authorization: "Bearer " + token, "content-type": "application/json" },
+    body: data === undefined ? undefined : JSON.stringify(data),
+  });
+  if (!r.ok) fail(`${data === undefined ? "GET" : "POST"} ${route} answered ${r.status}: ${(await r.text()).slice(0, 300)}`);
+  return (await r.json()) as T;
+}
+async function until<T>(what: string, seconds: number, read: () => Promise<T | undefined>): Promise<T> {
+  for (const end = Date.now() + seconds * 1000; Date.now() < end; await wait(500)) {
+    const value = await read();
+    if (value !== undefined) return value;
+  }
+  fail(`${what} did not happen within ${seconds} seconds.`);
+}
+
+// 5. Build: one change through the four roles, each played by the scripted agent in its own sandbox.
+const runner = await until("The runner pairing", 120, async () => {
+  const r = await call<{ online: boolean; roster: Record<string, string> | null }>("room");
+  return r.online && r.roster?.Scripted === "supported" ? r : undefined;
+});
+say(`The runner is paired and qualified the scripted agent in its sandbox (Codex: ${runner.roster!.Codex}, Claude Code: ${runner.roster!["Claude Code"]}).`);
+const title = "Describe the signup page for search results";
+const change = (await call<{ subjectId: string }>("commands", { id: randomUUID(), type: "change.create", title })).subjectId;
+say(`Created the change "${title}".`);
+await call("tend", { op: "connect", installation: 1, repository: 1 });
+const agents = { planner: "scripted", builder: "scripted", reviewer: "scripted", tester: "scripted" };
+const { id: run } = await call<{ id: string }>("engine", { change, agents });
+say("Build: started the engine run: planner, then builder, then reviewer and tester side by side.");
+type RunEvent = { sequence: number; type: string; data: Record<string, any> };
+type RunState = { cursor: { status: string }; events: RunEvent[] };
+let shown = 0;
+const state = await until("The engine run reaching its approval gate", 300, async () => {
+  const s = await call<RunState>("engine/" + run);
+  for (const e of s.events.slice(shown)) {
+    if (e.type === "attempt.started") say(`  ${e.data.role} started in its own sandbox`);
+    if (e.type === "handoff.sent") say(`  ${e.data.from} handed to ${e.data.to}: ${String(e.data.text).split("\n")[0]}`);
+    if (e.type === "step.receipt") say(`  ${e.data.node} receipt: allowed hosts ${JSON.stringify(e.data.receipt.allowedHosts)}, refused ${e.data.receipt.refused.length}, diff ${e.data.receipt.diff ? e.data.receipt.diff.bytes + " bytes" : "none"}`);
+  }
+  shown = s.events.length;
+  if (["failed", "interrupted", "succeeded"].includes(s.cursor.status)) fail(`the engine run ended ${s.cursor.status}: ${JSON.stringify(s.events.at(-1)?.data)}`);
+  return s.cursor.status === "waiting" ? s : undefined;
+});
+const saved = state.events.find((e) => e.type === "diff.saved")!.data as { artifact: string; sha256: string; bytes: number };
+await call("engine/" + run, { decision: "approve" });
+say(`Build: the reviewer and tester passed; approved the run at its gate. The builder's diff is ${saved.bytes} bytes, sha256 ${saved.sha256.slice(0, 12)}.`);
+
+// 6. Ship it: the approved diff becomes a draft pull request on the local Git server.
+type Ship = { change: string; number: number | null; url: string | null; state: string | null; head: string | null; checks: string | null };
+const pull = await call<Ship>("ship", { change, artifact: saved.artifact, sha256: saved.sha256 });
+say(`Ship it: opened draft pull request #${pull.number} at ${pull.head?.slice(0, 7)}: ${pull.url}`);
+
+// 7. Tend: the local Git server's commit check reaches Tend, which then lets the release be promoted.
+const checked = await until("Tend observing the pull request's commit check", 90, async () => {
+  const p = (await call<Ship[]>("ship")).find((x) => x.change === change);
+  return p?.checks?.startsWith("Observed checks passed") ? p : undefined;
+});
+say(`Tend: the commit check page-meta passed on ${checked.head?.slice(0, 7)}. ${checked.checks}`);
+const tend = await call<{ version: number }>("tend");
+const approved = await call<{ approval: { id: string } }>("tend", { op: "approve", version: tend.version, kind: "promote", change: `pulls/${pull.number}`, template: "signup" });
+const released = await call<{ observation?: { status: number }; incident: boolean }>("tend", { op: "execute", id: approved.approval.id });
+if (released.incident) fail(`Tend opened an incident: the local preview answered HTTP ${released.observation?.status}.`);
+say(`Tend: promoted the pull request's head to the local preview, which answered HTTP ${released.observation?.status}.`);
+
+// 8. Grow: an audit of the released page and a campaign draft that cites it.
+const campaign = await call<{ id: string; audit: { url: string; title: string | null; scope: string; at: string }; brief: string; state: string }>("grow", { op: "brief" });
+say(`Grow: audited the released page ${campaign.audit.url} (${campaign.audit.scope}); its title reads "${campaign.audit.title}".`);
+say(`Grow: drafted a campaign brief: ${campaign.brief}`);
+
+console.log(`
+First agent run finished in ${elapsed()}.
+
+  Project room   ${room}
+                 sign in first at ${api}/login as preview / local-preview-only
+  Pull request   ${forgePages}/acme/demo-site/pull/${pull.number}
+
+The agent was scripted, ran no model and reached no host. To run Codex or Claude Code instead, see the README.
+Stop the demo with: npm run demo -- stop
+`);

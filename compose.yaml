@@ -1,0 +1,204 @@
+name: loop-preview
+x-node: &node
+  image: node:24-alpine@sha256:da569d43a16b0fb87cfd57abdbf55e8bf7175a19683ebca4328bbddb68061a4c
+  working_dir: /app
+  volumes: &source
+    - ./package.json:/app/package.json:ro
+    - ./package-lock.json:/app/package-lock.json:ro
+    - ./packages:/app/packages:ro
+    - ./apps/web/package.json:/app/apps/web/package.json:ro
+    - ./apps/api:/app/apps/api:ro
+    - ./apps/worker:/app/apps/worker:ro
+    - modules:/app/node_modules
+services:
+  db:
+    image: postgres:17-alpine@sha256:526f86d93c6ea08fd3f1fe5605650cacc781b2c6013169a0ad8f42c7d3d84f32
+    environment: {POSTGRES_PASSWORD: local-preview, POSTGRES_DB: loop}
+    volumes:
+      - database:/var/lib/postgresql/data
+      - ./packages/db/migrations/001_core.sql:/docker-entrypoint-initdb.d/001_core.sql:ro
+    configs:
+      - {source: seed, target: /docker-entrypoint-initdb.d/002_seed.sql}
+    healthcheck:
+      test: [CMD, pg_isready, -h, localhost, -U, postgres, -d, loop]
+      interval: 2s
+      retries: 30
+  identity_volume:
+    image: node:24-alpine@sha256:da569d43a16b0fb87cfd57abdbf55e8bf7175a19683ebca4328bbddb68061a4c
+    network_mode: none
+    volumes: [identity_data:/identity]
+    command: chown 1000:0 /identity
+  identity:
+    depends_on: {identity_volume: {condition: service_completed_successfully}}
+    image: quay.io/keycloak/keycloak:26.4.7@sha256:9409c59bdfb65dbffa20b11e6f18b8abb9281d480c7ca402f51ed3d5977e6007
+    command: [start-dev, --import-realm, --hostname=http://localhost:18181]
+    ports: ['127.0.0.1:18181:8080']
+    volumes: [identity_data:/opt/keycloak/data/h2]
+    configs:
+      - {source: realm, target: /opt/keycloak/data/import/loop.json}
+  store:
+    image: chrislusf/seaweedfs:4.17@sha256:186de7ef977a20343ee9a5544073f081976a29e2d29ecf8379891e7bf177fbe9
+    command: mini -dir=/data -s3.port=9000 -admin.ui=false -s3.config=/etc/seaweedfs/credentials.json
+    configs:
+      - {source: store_identity, target: /etc/seaweedfs/credentials.json}
+    volumes: [objects:/data]
+  bucket:
+    <<: *node
+    depends_on:
+      store: {condition: service_started}
+      deps: {condition: service_completed_successfully}
+    environment: {S3_ENDPOINT: 'http://store:9000', AWS_ACCESS_KEY_ID: local-preview, AWS_SECRET_ACCESS_KEY: local-preview-only}
+    command: node packages/db/bootstrap-store.ts
+  deps:
+    <<: *node
+    command: npm ci --ignore-scripts --no-audit
+  api:
+    <<: *node
+    depends_on:
+      db: {condition: service_healthy}
+      deps: {condition: service_completed_successfully}
+      bucket: {condition: service_completed_successfully}
+      identity: {condition: service_started}
+    command: node --import ./apps/api/src/instrument.ts apps/api/src/projects.ts
+    # 18082 is the three-path public listener; it answers only while PUBLIC_LINK_ORIGIN is set (README, Run a live loop).
+    ports: ['127.0.0.1:18080:8080', '127.0.0.1:18082:8082']
+    healthcheck:
+      test: [CMD, node, -e, "Promise.all([fetch('http://127.0.0.1:8080/readyz'),fetch('http://identity:8080/realms/loop/.well-known/openid-configuration')]).then(([a,b])=>process.exit(a.status===200&&b.ok?0:1))"]
+      interval: 3s
+      timeout: 2s
+      retries: 45
+    environment:
+      DATABASE_URL: &db postgres://postgres:local-preview@db/loop
+      PUBLIC_ORIGIN: http://localhost:18080
+      RUNNER_PAIR_KEY: ${RUNNER_PAIR_KEY:-}
+      RUNNER_TENANT: ${RUNNER_TENANT:-}
+      RUNNER_PROJECT: ${RUNNER_PROJECT:-}
+      ENTITLEMENT_KEY: ${ENTITLEMENT_KEY:-}
+      OIDC_ISSUER: http://localhost:18181/realms/loop
+      OIDC_AUTHORIZE: http://localhost:18181/realms/loop/protocol/openid-connect/auth
+      OIDC_TOKEN: http://identity:8080/realms/loop/protocol/openid-connect/token
+      OIDC_JWKS: http://identity:8080/realms/loop/protocol/openid-connect/certs
+      S3_ENDPOINT: http://store:9000
+      AWS_ACCESS_KEY_ID: local-preview
+      AWS_SECRET_ACCESS_KEY: local-preview-only
+      PUBLIC_LISTEN_PORT: ${PUBLIC_LINK_ORIGIN:+8082}
+      # Keys without a value pass the operator's shell setting through, and stay unset when the shell has none.
+      PUBLIC_LINK_ORIGIN:
+      RECEIPT_SOURCE_URL:
+      TEND_TENANT:
+      TEND_PROJECT:
+      TEND_INSTALLATION_ID:
+      TEND_REPOSITORY_ID:
+      TEND_CHECK_APP:
+      TEND_CHECK_NAME:
+      TEND_WEBHOOK_SECRET:
+      TEND_INSTALLATION_READ_TOKEN:
+      TEND_LIVE_WINDOW_SECONDS:
+      GROW_TENANT:
+      GROW_PROJECT:
+      GROW_RELEASE_URL:
+      GROW_TEST_ACCOUNT:
+      GROW_MASTODON_ORIGIN:
+  worker:
+    <<: *node
+    depends_on:
+      db: {condition: service_healthy}
+      deps: {condition: service_completed_successfully}
+    command: node --import ./apps/worker/src/instrument.ts apps/worker/src/jobs.ts
+    environment: {DATABASE_URL: *db}
+  publisher:
+    <<: *node
+    profiles: [live]
+    depends_on:
+      db: {condition: service_healthy}
+      deps: {condition: service_completed_successfully}
+    command: node --import ./apps/worker/src/instrument.ts apps/worker/src/jobs.ts
+    environment:
+      DATABASE_URL: *db
+      GROW_WORKER_ONLY: '1'
+      GROW_ENABLE_PRIVATE_PUBLICATION:
+      GROW_TENANT:
+      GROW_PROJECT:
+      GROW_TEST_ACCOUNT:
+      GROW_MASTODON_ORIGIN:
+      GROW_MASTODON_TOKEN:
+      GROW_ACCOUNT_DAILY_QUOTA:
+  web:
+    <<: *node
+    volumes:
+      - ./apps/web/app:/app/apps/web/app:ro
+      - ./apps/web/public:/app/apps/web/public:ro
+      - ./apps/web/package.json:/app/apps/web/package.json:ro
+      - ./apps/web/tsconfig.json:/app/apps/web/tsconfig.json:ro
+      - ./apps/web/next.config.ts:/app/apps/web/next.config.ts:ro
+      - ./apps/web/instrumentation.ts:/app/apps/web/instrumentation.ts:ro
+      - ./apps/web/instrumentation-client.ts:/app/apps/web/instrumentation-client.ts:ro
+      - ./apps/web/sentry.server.config.ts:/app/apps/web/sentry.server.config.ts:ro
+      - ./apps/web/sentry.edge.config.ts:/app/apps/web/sentry.edge.config.ts:ro
+      - ./tsconfig.json:/app/tsconfig.json:ro
+      - ./packages:/app/packages:ro
+      - ./package.json:/app/package.json:ro
+      - modules:/app/node_modules
+    command: sh -ec 'cd apps/web && ../../node_modules/.bin/next build --webpack && exec ../../node_modules/.bin/next start -H 0.0.0.0'
+    environment: {ROOM_API: 'http://api:8080', NEXT_TELEMETRY_DISABLED: '1', SOURCE_COMMIT: '${SOURCE_COMMIT:-}', SOURCE_URL: '${SOURCE_URL:-}'}
+    depends_on: {api: {condition: service_healthy}}
+    ports: ['127.0.0.1:18081:3000']
+    healthcheck:
+      test: [CMD, node, -e, "fetch('http://127.0.0.1:3000').then(r=>process.exit(r.ok?0:1))"]
+      interval: 3s
+      retries: 60
+  # A paired runner (README, Run a runner in Compose). It starts each agent sandbox through the host's Docker, which
+  # resolves mount sources on the host, so RUNNER_HOME is mounted at its own path and holds the runner's state, the
+  # repository and the agents' binaries and credentials. It shares the API's network, where its API is 127.0.0.1.
+  runner:
+    profiles: [runner]
+    build: apps/runner
+    image: shipgro-runner:local
+    pull_policy: build
+    depends_on:
+      api: {condition: service_healthy}
+    network_mode: service:api
+    user: ${RUNNER_UID:-1000}:${RUNNER_UID:-1000}
+    group_add: ['${DOCKER_GID:-0}']
+    working_dir: /app
+    volumes:
+      - ./package.json:/app/package.json:ro
+      - ./packages:/app/packages:ro
+      - ./apps/runner:/app/apps/runner:ro
+      - modules:/app/node_modules
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ${RUNNER_HOME:-/nonexistent}:${RUNNER_HOME:-/nonexistent}
+    environment:
+      ROOM_API: http://127.0.0.1:8080
+      # The sandbox image: steps and terminals run in it, and their egress proxies run Node in it.
+      RUNNER_SANDBOX: node:24-alpine@sha256:da569d43a16b0fb87cfd57abdbf55e8bf7175a19683ebca4328bbddb68061a4c
+      RUNNER_PAIR_KEY: ${RUNNER_PAIR_KEY:-}
+      RUNNER_TENANT: ${RUNNER_TENANT:-}
+      RUNNER_PROJECT: ${RUNNER_PROJECT:-}
+      RUNNER_REPO:
+      RUNNER_STATE:
+      RUNNER_MAX_SESSIONS:
+      CODEX_BINARY:
+      RUNNER_CREDENTIAL:
+      CLAUDE_BINARY:
+      RUNNER_CLAUDE_CREDENTIAL:
+      RUNNER_SCRIPTED_AGENT:
+    command: [sh, -ec, 'export RUNNER_IMAGE=$$(docker image inspect -f "{{.Id}}" "$$RUNNER_SANDBOX") RUNNER_PROXY_IMAGE=$$(docker image inspect -f "{{.Id}}" "$$RUNNER_SANDBOX"); exec node --import ./apps/runner/src/instrument.ts apps/runner/src/session.ts']
+  snapshot:
+    image: node:24-alpine@sha256:da569d43a16b0fb87cfd57abdbf55e8bf7175a19683ebca4328bbddb68061a4c
+    profiles: [maintenance]
+    network_mode: none
+    volumes: [database:/state/database, objects:/state/objects, identity_data:/state/identity]
+volumes: {database: {}, objects: {}, identity_data: {}, modules: {}}
+configs:
+  store_identity:
+    content: |
+      {"identities":[{"name":"local","credentials":[{"accessKey":"local-preview","secretKey":"local-preview-only"}],"actions":["Admin","Read","Write","List","Tagging"]}]}
+  seed:
+    content: |
+      INSERT INTO tenants VALUES ('aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa');
+      INSERT INTO projects(tenant_id,id,name) VALUES ('aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa','bbbbbbbb-bbbb-4bbb-bbbb-bbbbbbbbbbbb','preview');
+      INSERT INTO memberships VALUES ('aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa','bbbbbbbb-bbbb-4bbb-bbbb-bbbbbbbbbbbb','cccccccc-cccc-4ccc-accc-cccccccccccc','owner');
+  realm:
+    content: |
+      {"realm":"loop","enabled":true,"sslRequired":"none","clients":[{"clientId":"loop-console","publicClient":true,"standardFlowEnabled":true,"directAccessGrantsEnabled":false,"redirectUris":["http://localhost:18080/callback"],"attributes":{"pkce.code.challenge.method":"S256"},"protocolMappers":[{"name":"api","protocol":"openid-connect","protocolMapper":"oidc-audience-mapper","config":{"included.custom.audience":"project-api","access.token.claim":"true"}}]},{"clientId":"loop-demo","publicClient":true,"standardFlowEnabled":false,"directAccessGrantsEnabled":true,"protocolMappers":[{"name":"api","protocol":"openid-connect","protocolMapper":"oidc-audience-mapper","config":{"included.custom.audience":"project-api","access.token.claim":"true"}}]}],"users":[{"id":"cccccccc-cccc-4ccc-accc-cccccccccccc","username":"preview","enabled":true,"email":"preview@example.invalid","firstName":"Local","lastName":"Preview","emailVerified":true,"credentials":[{"type":"password","value":"local-preview-only","temporary":false}]}]}

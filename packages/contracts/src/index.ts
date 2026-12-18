@@ -1,0 +1,274 @@
+import { z } from "zod";
+export const Id = z.uuid();
+export const Role = z.enum(["owner", "operator", "reviewer", "viewer"]);
+export const Command = z.strictObject({
+  id: Id,
+  type: z.literal("change.create"),
+  title: z.string().trim().min(1).max(200),
+  origin: z.strictObject({ proposal: Id }).optional(),
+});
+export const Event = z.strictObject({
+  id: Id,
+  version: z.literal(1),
+  tenantId: Id,
+  projectId: Id,
+  subjectId: Id,
+  causationId: Id,
+  actor: z.strictObject({ kind: z.literal("user"), id: z.string().min(1) }),
+  occurredAt: z.iso.datetime(),
+  type: z.literal("change.created"),
+});
+export type ChangeEvent = z.infer<typeof Event>;
+export const Cursor = z
+  .string()
+  .regex(/^(0|[1-9]\d{0,14})$/)
+  .transform(Number);
+
+export const ChangeSummary = z.strictObject({ id: Id, title: z.string() });
+export const ProjectChange = ChangeSummary.extend({
+  delivered: z.boolean(),
+  origin: Command.shape.origin,
+});
+export type ProjectChange = z.infer<typeof ProjectChange>;
+const Evidence = z.strictObject({
+  id: z.string(),
+  title: z.string(),
+  detail: z.string(),
+  artifact: z.string(),
+});
+export const ChangeTrace = z.strictObject({
+  projectId: Id,
+  change: ChangeSummary,
+  environment: z.enum(["sample", "live"]),
+  build: Evidence,
+  tend: Evidence,
+  grow: Evidence,
+  observation: Evidence,
+  proposedTask: Evidence,
+});
+export type ChangeTrace = z.infer<typeof ChangeTrace>;
+
+/** The largest diff a room session may save as an artifact. */
+export const MAX_DIFF_BYTES = 1024 * 1024;
+export const Stage = z.enum(["brief", "implement", "check", "review"]);
+export type Stage = z.infer<typeof Stage>;
+const text = z.string().trim().min(1).max(1000);
+export const RoomAction = z.discriminatedUnion("type", [
+  z.strictObject({
+    type: z.literal("transition"),
+    task: Stage,
+    state: z.enum(["working", "paused", "done", "rejected"]),
+    note: text,
+  }),
+  z.strictObject({ type: z.literal("assign"), task: Stage, recipient: text }),
+  z.strictObject({
+    type: z.literal("message"),
+    task: Stage,
+    recipient: text,
+    text,
+    parent: Id.optional(),
+    attachment: Id.optional(),
+    evidence: z
+      .strictObject({
+        name: z.string().regex(/^[A-Za-z0-9._-]{1,80}$/),
+        content: z.string().min(1).max(2048),
+      })
+      .optional(),
+    budget: z.number().int().min(0).max(8),
+  }),
+  z.strictObject({ type: z.literal("cancel"), id: Id }),
+  z.strictObject({ type: z.literal("bind"), change: Id }),
+]);
+export type RoomAction = z.infer<typeof RoomAction>;
+export const TerminalOp = z.discriminatedUnion("op", [
+  z.strictObject({
+    op: z.literal("input"),
+    data: z.string().min(1).max(1000),
+    lease: Id,
+  }),
+  z.strictObject({
+    op: z.literal("resize"),
+    rows: z.number().int().min(2).max(150),
+    cols: z.number().int().min(10).max(300),
+    lease: Id,
+  }),
+  z.strictObject({ op: z.literal("interrupt"), lease: Id }),
+  ...(["attach", "lease", "takeover", "pause", "resume"] as const).map((op) => z.strictObject({ op: z.literal(op) })),
+  // The change a run works on: the API sets it from the room's selection, and the run keeps the first it is given.
+  z.strictObject({ op: z.literal("start"), change: Id.optional() }),
+  // save: the artifact id the save stores under, which the API sets; a run that loses the answer asks after it.
+  z.strictObject({ op: z.literal("save"), change: Id.optional(), save: Id.optional() }),
+]);
+export type TerminalOp = z.infer<typeof TerminalOp>;
+export const RoomMessage = z.object({
+  id: Id,
+  task: Stage,
+  channel: z.enum(["build", "review"]),
+  actor: z.string(),
+  actorKind: z.enum(["user", "agent"]).default("user"),
+  recipient: text,
+  text,
+  parent: Id.optional(),
+  attachment: Id.optional(),
+  evidence: z
+    .object({
+      name: z.string(),
+      content: z.string(),
+      sha256: z.string().length(64),
+    })
+    .optional(),
+  /** A saved diff: its change, size, SHA-256 of the stored bytes and the commit its run started from. */
+  diff: z
+    .object({
+      change: Id,
+      bytes: z.number().int(),
+      sha256: z.string().regex(/^[a-f0-9]{64}$/).optional(),
+      base: z.string().regex(/^[a-f0-9]{40}$/).optional(),
+    })
+    .optional(),
+  depth: z.number().int(),
+  remaining: z.number().int(),
+  cancelled: z.boolean(),
+});
+export const RoomSnapshot = z.object({
+  tasks: z.array(
+    z.object({
+      id: Stage,
+      depends: z.array(Stage),
+      assignee: z.string(),
+      state: z.enum(["ready", "working", "paused", "done", "rejected"]),
+    }),
+  ),
+  messages: z.array(RoomMessage),
+  change: Id.optional(),
+  /** Save ids of implement finishes that stored no diff, newest last. */
+  finishes: z.array(Id).max(64).optional(),
+});
+export type RoomSnapshot = z.infer<typeof RoomSnapshot>;
+export function newRoom(actor: string): RoomSnapshot {
+  return {
+    tasks: Stage.options.map((id, i) => ({
+      id,
+      depends: i ? [Stage.options[i - 1]!] : [],
+      assignee: actor,
+      state: "ready",
+    })),
+    messages: [],
+  };
+}
+export const TerminalView = z.object({
+  state: z.enum(["idle", "running", "paused", "interrupted"]),
+  run: z.string().optional(),
+  output: z.string().max(16384),
+  lease: Id.optional(),
+});
+export type TerminalView = z.infer<typeof TerminalView>;
+
+export const PhoneNotice = z.strictObject({
+  tenant: Id,
+  project: Id,
+  item: z.string().regex(/^[a-f0-9]{64}$/),
+});
+export const PhoneOp = z.enum(["approve", "reject", "pause", "reply", "tail"]);
+export const PhoneItem = z.strictObject({
+  id: PhoneNotice.shape.item,
+  kind: z.enum(["run", "release", "post", "change"]),
+  title: z.string(),
+  change: z.string().nullable(),
+  evidence: z.string().max(4096),
+  actions: z.array(PhoneOp),
+});
+export type PhoneItem = z.infer<typeof PhoneItem>;
+export const PhoneCommand = z.strictObject({
+  item: PhoneNotice.shape.item,
+  op: PhoneOp,
+  text: z.string().trim().min(1).max(1000).optional(),
+});
+
+export const AdapterAvailability = z.enum(['detected', 'unavailable']);
+const Qualified = z.enum(['supported', 'detected', 'unavailable']);
+export const RunnerRoster = z.object({
+  'Claude Code': Qualified,
+  Codex: Qualified,
+  Pi: AdapterAvailability,
+  Antigravity: AdapterAvailability,
+  HEI: z.literal('unavailable'),
+  /** The demo's scripted agent (apps/demo/agent.sh): no model and no network, only engine steps. */
+  Scripted: z.enum(['supported', 'unavailable']).optional(),
+}).strict();
+export type RunnerRoster = z.infer<typeof RunnerRoster>;
+
+/** The draft pull request a change shipped as, with its state on GitHub and Tend's hold for its head. */
+export const ShipPull = z.strictObject({
+  change: Id,
+  sha256: z.string(),
+  number: z.number().int().nullable(),
+  url: z.string().nullable(),
+  state: z.enum(["draft", "open", "closed", "merged"]).nullable(),
+  head: z.string().nullable(),
+  checks: z.string().nullable(),
+});
+export type ShipPull = z.infer<typeof ShipPull>;
+
+/**
+ * The coding agents the engine can run in the runner's sandbox, each reaching only its own model host. The scripted
+ * agent runs no model, so its sandbox may reach no host at all.
+ */
+export const Agent = z.enum(["codex", "claude-code", "scripted"]);
+export type Agent = z.infer<typeof Agent>;
+export const MODEL_HOSTS = { codex: "api.openai.com", "claude-code": "api.anthropic.com", scripted: null } as const satisfies Record<Agent, string | null>;
+export const ROSTER_NAME = { codex: "Codex", "claude-code": "Claude Code", scripted: "Scripted" } as const satisfies Record<Agent, keyof RunnerRoster>;
+/** The four roles of an engine run. Each is one room stage, so its handoffs travel that stage's thread. */
+export const EngineRole = z.enum(["planner", "builder", "reviewer", "tester"]);
+export type EngineRole = z.infer<typeof EngineRole>;
+export const ROLE_STAGE = { planner: "brief", builder: "implement", tester: "check", reviewer: "review" } as const satisfies Record<EngineRole, Stage>;
+export const RoleAgents = z.strictObject({ planner: Agent, builder: Agent, reviewer: Agent, tester: Agent });
+export type RoleAgents = z.infer<typeof RoleAgents>;
+const sha = z.string().regex(/^[a-f0-9]{40}$/);
+/** One agent step the API hands its paired runner: the run's starting commit and, after a builder, the diff to start from. */
+export const StepJob = z.strictObject({
+  id: Id,
+  run: Id,
+  node: z.string().regex(/^[A-Za-z][A-Za-z0-9_-]{0,63}$/),
+  role: EngineRole,
+  agent: Agent,
+  access: z.enum(["read", "write"]),
+  prompt: z.string().min(1).max(65536),
+  base: sha,
+  /** The diff earlier steps saved, base64, applied to base before the agent starts. */
+  diff: z.string().max(Math.ceil((MAX_DIFF_BYTES * 4) / 3) + 4).optional(),
+  timeoutMs: z.number().int().min(1000).max(1800000),
+});
+export type StepJob = z.infer<typeof StepJob>;
+/**
+ * What one agent step's sandbox allowed and stopped, written by the runner as it removes the sandbox. It names hosts,
+ * paths and hashes only, never a credential or file content.
+ */
+export const ContainmentReceipt = z.strictObject({
+  version: z.literal(1),
+  run: Id,
+  step: Id,
+  agent: Agent,
+  image: z.string().regex(/^sha256:[0-9a-f]{64}$/),
+  proxyImage: z.string().regex(/^sha256:[0-9a-f]{64}$/),
+  base: sha,
+  allowedHosts: z.array(z.string()).max(1),
+  /** Connections the egress proxy refused, as host:port the agent asked for, at most 64. */
+  refused: z.array(z.string().max(300)).max(64),
+  /** Work-area files whose credential values were removed before the diff was made. */
+  redactedFiles: z.array(z.string().max(4096)).max(256),
+  diff: z.strictObject({ sha256: z.string().regex(/^[a-f0-9]{64}$/), bytes: z.number().int().positive() }).nullable(),
+  startedAt: z.iso.datetime(),
+  finishedAt: z.iso.datetime(),
+});
+export type ContainmentReceipt = z.infer<typeof ContainmentReceipt>;
+export const StepResult = z.strictObject({
+  id: Id,
+  /** Absent when the sandbox never started; then there is nothing to receipt. */
+  receipt: ContainmentReceipt.optional(),
+  outcome: z.enum(["success", "failure"]),
+  /** The agent's final reply with credential values removed, or why the step failed. */
+  reply: z.string().max(4000),
+  diff: z.string().optional(),
+});
+export type StepResult = z.infer<typeof StepResult>;

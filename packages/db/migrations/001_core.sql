@@ -1,0 +1,14 @@
+BEGIN;
+CREATE TYPE project_role AS ENUM ('owner','operator','reviewer','viewer');
+CREATE TABLE tenants(id uuid PRIMARY KEY);
+CREATE TABLE projects(tenant_id uuid REFERENCES tenants, id uuid, name text NOT NULL, change_limit int NOT NULL DEFAULT 1000 CHECK(change_limit>0), PRIMARY KEY(tenant_id,id), UNIQUE(tenant_id,name));
+CREATE TABLE memberships(tenant_id uuid,project_id uuid,actor text,role project_role NOT NULL,PRIMARY KEY(tenant_id,project_id,actor),FOREIGN KEY(tenant_id,project_id) REFERENCES projects);
+CREATE TABLE changes(tenant_id uuid,project_id uuid,id uuid,title text NOT NULL,PRIMARY KEY(tenant_id,project_id,id),FOREIGN KEY(tenant_id,project_id) REFERENCES projects);
+CREATE TABLE timeline(tenant_id uuid,project_id uuid,seq bigint NOT NULL,subject_id uuid NOT NULL,id uuid UNIQUE NOT NULL,command_id uuid NOT NULL,actor text NOT NULL,body jsonb NOT NULL,event jsonb NOT NULL,PRIMARY KEY(tenant_id,project_id,seq),UNIQUE(tenant_id,project_id,actor,command_id),FOREIGN KEY(tenant_id,project_id,subject_id) REFERENCES changes);
+CREATE FUNCTION immutable_record() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'immutable record'; END $$;
+CREATE TRIGGER timeline_append_only BEFORE UPDATE OR DELETE OR TRUNCATE ON timeline FOR EACH STATEMENT EXECUTE FUNCTION immutable_record();
+CREATE TABLE jobs(id uuid PRIMARY KEY REFERENCES timeline(id),status text NOT NULL DEFAULT 'ready' CHECK(status IN ('ready','leased','done','dead')),run_at timestamptz NOT NULL DEFAULT now(),attempts int NOT NULL DEFAULT 0,lease uuid,lease_until timestamptz,heartbeat timestamptz);
+CREATE INDEX runnable ON jobs(run_at) WHERE status IN ('ready','leased');
+CREATE TABLE receipts(event_id uuid PRIMARY KEY REFERENCES timeline(id),recorded_at timestamptz NOT NULL DEFAULT now());
+CREATE TABLE artifacts(tenant_id uuid,project_id uuid,id uuid,subject_id uuid NOT NULL,expires_at timestamptz NOT NULL DEFAULT now()+interval '30 days',object text,PRIMARY KEY(tenant_id,project_id,id),FOREIGN KEY(tenant_id,project_id,subject_id) REFERENCES changes);
+COMMIT;

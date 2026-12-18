@@ -1,0 +1,40 @@
+{
+  "name": "product-loop",
+  "version": "0.0.0-private",
+  "private": true,
+  "type": "module",
+  "license": "AGPL-3.0-only",
+  "files": ["README.md", "LICENSE", "NOTICE", "packages/contracts/LICENSE-MIT", "CONTRIBUTING.md", "SECURITY.md", "CODE_OF_CONDUCT.md", "scripts/*.mjs", "compose.yaml", "compose.demo.yaml", "apps/runner/Dockerfile", "apps/demo/agent.sh", "apps/demo/site/*", "package-lock.json", "tsconfig.json", "packages/*/package.json", "packages/*/src/*.ts", "packages/engine/LICENSE", "packages/engine/NOTICE", "packages/db/bootstrap-store.ts", "packages/db/migrations/*.sql", "apps/*/src/*.ts", "apps/*/package.json", "apps/*/tsconfig.json", "apps/mobile/app.config.ts", "apps/mobile/app/**/*.tsx", "apps/mobile/worlds/*.ts", "apps/mobile/worlds/*.tsx", "apps/mobile/assets/fonts/*", "apps/web/app/**/*.tsx", "apps/web/app/**/*.ts", "apps/web/app/**/*.css", "apps/web/*.ts", "apps/web/public/faster-signup.mp4", "apps/web/public/faster-signup.png", "apps/web/public/fonts/*", "tests/e2e/product-loop.spec.ts"],
+  "packageManager": "npm@11.19.0",
+  "engines": {
+    "node": ">=24.12 <25"
+  },
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "demo": "node apps/demo/src/demo.ts",
+    "selfhost": "docker compose up -d --wait --wait-timeout 240",
+    "backup": "docker compose stop && docker compose run -T --rm --no-deps snapshot tar -C /state -czf - database objects identity",
+    "restore": "docker compose run -T --rm --no-deps snapshot sh -ec 'test -z \"$(find /state/database /state/objects /state/identity -mindepth 1 -maxdepth 1 -print -quit)\" && tar -C /state -xzf -'",
+    "runner": "node --import ./apps/runner/src/instrument.ts apps/runner/src/session.ts",
+    "api": "node --import ./apps/api/src/instrument.ts apps/api/src/projects.ts",
+    "worker": "node --import ./apps/worker/src/instrument.ts apps/worker/src/jobs.ts",
+    "test": "node --test --test-timeout=30000 tests/e2e/product-loop.spec.ts",
+    "typecheck": "tsc -p tsconfig.json",
+    "scan:publish": "node scripts/scan-publish.mjs",
+    "check": "npm run typecheck && npm run typecheck -w @loop/web && npm run typecheck -w @loop/phone && npm run build -w @loop/web && npm test"
+  },
+  "dependencies": {
+    "postgres": "4.2.0",
+    "zod": "4.6.7",
+    "jose": "6.2.19",
+    "@sentry/node": "11.23.0",
+    "@aws-sdk/client-s3": "3.1182.0"
+  },
+  "devDependencies": {
+    "@types/node": "^24",
+    "typescript": "^6.0.0"
+  }
+}

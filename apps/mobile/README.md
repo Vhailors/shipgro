@@ -1,0 +1,18 @@
+# Project decisions (private companion)
+
+Install from the workspace lockfile. Use `npm run ios -w @loop/phone` on macOS or `npm run android -w @loop/phone` with the Android SDK and a development device. Use a development build, not Expo Go, for signing, verified links and remote notifications. No store or cloud build is required.
+
+## Private configuration
+
+- Set `EXPO_PUBLIC_PROJECT_ORIGIN` to the verified HTTPS project origin and `EXPO_PUBLIC_OIDC_ISSUER` to the discovery issuer. Route `/phone`, `/projects/:tenant/:project/phone` and both `/.well-known/` association files to the API on that origin. Keep `/projects/:project?tenant=:tenant&item=:item` on the same origin as the web project. Notification IDs locate evidence; they never authorize commands.
+- Register the public OIDC client `loop-phone` with authorization-code + PKCE, the exact HTTPS redirect `<project origin>/auth/callback`, no client secret and access tokens of at most 300 seconds. Configure the `project-mobile` audience and `azp: loop-phone`. Native does not persist refresh tokens. Configure the API's existing OIDC signing keys plus `MOBILE_INTROSPECTION_URL` and `MOBILE_INTROSPECTION_BASIC` (base64 backend credentials). Introspection must mark tokens inactive when their device session is revoked. Increment `MOBILE_POLICY_VERSION` on external decision-policy changes.
+- Set the same `MOBILE_APP_ID` in the native build and API. Supply the actual `MOBILE_APPLE_TEAM` and `MOBILE_ANDROID_CERT` (uppercase SHA-256 fingerprint, colon separated) to the API. Publish neither unsigned association fixtures nor unverified fallback schemes. Android needs Play App Signing's certificate when Play signs the installation. The app ID remains replaceable.
+- To test actual alerts with separate authorization: configure APNs/FCM credentials and `EXPO_PUBLIC_EAS_PROJECT_ID`, then **Enable notifications** on the device. Configure the server's `MOBILE_EXPO_ACCESS_TOKEN` and explicitly enable `MOBILE_ENABLE_PUSH=1`. Default is off. Delivery uses generic text and opaque tenant/project/item IDs only. Accepted push tickets are not device delivery receipts. Ambiguous deliveries are not automatically retried.
+
+## Verification
+
+`node --test apps/mobile/checks/decision-api.test.mjs` uses temporary Postgres and a local HTTPS identity fixture. `npx tsc -p apps/mobile` checks native types. From `apps/mobile`, `npx expo export --platform ios --platform android` makes native JS bundles, not signed apps.
+
+Motion lives in `worlds/motion.tsx` and takes its timing, curve, depth and still-frames value from `packages/design/src/tokens.ts`, which the web app shares. It moves transforms and opacity on the native thread only. On an Android release build, open each lane from its strip, choose an item, read a tail and draft a decision: each plays once, and the Draft and Confirm buttons stay in one place. Repeat with **Remove animations** on, while switching lanes quickly, and while leaving the app part way: every change must end complete.
+
+On each signed device: sign in, enable alerts, open a blocked run, inspect its read-only tail and reply. Draft a release decision while disconnected; confirm that no timeline entry appears. Reconnect, review fresh evidence, explicitly confirm and check the same change's web timeline. Repeat with the opposite decision on a fresh version. Replay the old notification after reducing the role, then revoke the device session. Neither case may create another timeline entry. Physical device delivery, OS association verification and this complete cross-device flow require the configured private environment.

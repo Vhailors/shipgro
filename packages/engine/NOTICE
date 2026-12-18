@@ -1,0 +1,11 @@
+Shipgro engine
+
+This package contains code derived from YAAO, licensed under the Apache License,
+Version 2.0 (see LICENSE in this folder):
+
+- src/workflow.ts from YAAO shared/workflow.ts
+- src/engine.ts from YAAO server/engine.ts
+- src/agents.ts (the Codex output reader) from YAAO server/agents.ts
+
+Each file says at its top what was changed for Shipgro. Files in this package
+that do not name YAAO are new.
