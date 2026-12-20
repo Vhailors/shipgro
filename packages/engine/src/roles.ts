@@ -9,9 +9,12 @@ const work: Record<EngineRole, string> = {
   tester:
     "Test the builder's work in the working directory: run the project's own checks that cover it. Change no files that should ship. End your reply with a line VERDICT: pass or VERDICT: fail.",
 };
+/** How many times a failed review or test sends the work back to the builder before the run ends failed. */
+export const REPAIRS = 2;
 /**
  * The run every change gets: the planner hands to the builder, the builder's diff goes to the reviewer and tester side by
- * side, and a person approves at the gate. Each role runs the agent chosen for it.
+ * side, and a person approves at the gate. A failed verdict returns the work to the builder up to REPAIRS times. Each
+ * role runs the agent chosen for it.
  */
 export function roleWorkflow(agents: RoleAgents): Workflow {
   const agent = (role: EngineRole, access: "read" | "write"): AgentNode => ({ id: role, kind: "agent", role, agent: agents[role], prompt: work[role], access });
@@ -40,7 +43,7 @@ export function roleWorkflow(agents: RoleAgents): Workflow {
       { from: "tester", outcome: "success", to: "verdicts" },
       { from: "tester", outcome: "failure", to: "verdicts" },
       { from: "verdicts", outcome: "success", to: "approval" },
-      { from: "verdicts", outcome: "failure", to: "end" },
+      { from: "verdicts", outcome: "failure", to: "builder", maxRetries: REPAIRS, exhaustedTo: "end" },
       { from: "approval", outcome: "approve", to: "end" },
       { from: "approval", outcome: "reject", to: "end" },
     ],

@@ -4,7 +4,7 @@
 import { randomUUID } from "node:crypto";
 import { StepJob, type ContainmentReceipt, type RoleAgents, type StepResult } from "../../contracts/src/index.ts";
 import { STEP_LIMIT, joinOutcome, nextStep, type AgentNode, type Attempt, type Cursor, type Workflow } from "./workflow.ts";
-import { instructions, roleWorkflow, verdict } from "./roles.ts";
+import { instructions, roleWorkflow, stageOf, verdict } from "./roles.ts";
 import { RunStore } from "./store.ts";
 
 /** Where a step's handoff goes: the next agent node, or a person when the run stops for one. */
@@ -109,6 +109,28 @@ export class RunEngine {
     if (next?.kind === "agent") return [next];
     if (next?.kind === "fanout") return graph.edges.filter((e) => e.from === next.id).map((e) => graph.nodes.find((n) => n.id === e.to) as AgentNode);
     return ["human"];
+  }
+  /**
+   * Sends the work back to an agent with the failing verdicts. Each repair opens a thread of its own with the relay's
+   * whole budget: a branch's verdict already sits at depth 3 of the run's first thread, one hop short of the relay's depth
+   * limit, so a reply there could never reach the checks again.
+   */
+  private async repair(id: string, change: string, cursor: Cursor, join: string, to: AgentNode, repair: number, of: number) {
+    const events = await this.store.events(id),
+      failed = Object.entries(cursor.branchResults ?? {}).filter(([, result]) => result === "failure").map(([node]) => node);
+    const verdicts = failed.map((node) => {
+      const reply = events.findLast((e) => e.type === "handoff.sent" && e.data.from === node && e.data.to === "human")?.data.text;
+      return { node, reply: typeof reply === "string" ? reply : "no reply" };
+    });
+    const label = `Repair ${repair} of ${of}`;
+    // The room keeps 1000 characters a message, so each verdict gets an equal part of what the heading leaves.
+    const heading = `${label} for ${await this.options.title(change)}: ${failed.join(" and ")} failed.`,
+      part = Math.max(0, Math.floor((1000 - heading.length) / Math.max(1, verdicts.length)) - 2);
+    const text = [heading, ...verdicts.map((v) => `${v.node}: ${v.reply}`.slice(0, part))].join("\n").slice(0, 1000);
+    const { actor } = await this.store.run(id);
+    const message = await this.options.relay.open(change, actor, to, text);
+    await this.update(id, {}, "repair.started", { node: to.id, label, repair, of, verdicts, message });
+    await this.update(id, (c) => ({ handoffs: { ...c.handoffs, [to.id]: message } }), "handoff.sent", { from: join, to: to.id, message, recipient: "agent:" + stageOf(to), text });
   }
   async execute(id: string) {
     if (this.active.has(id)) throw Error("Run already executing");
@@ -231,7 +253,13 @@ export class RunEngine {
           continue;
         }
         if (node.kind === "join") {
-          await this.route(id, graph, node.id, joinOutcome(c.branchResults));
+          const outcome = joinOutcome(c.branchResults),
+            step = nextStep(graph, c.retryCounts, node.id, outcome)!,
+            back = graph.nodes.find((n) => n.id === step.to);
+          const of = step.edge.maxRetries,
+            used = step.retryCounts["edge" + step.index] ?? 0;
+          if (of && step.counted && back?.kind === "agent") await this.repair(id, change, c, node.id, back, used, of);
+          await this.route(id, graph, node.id, outcome, undefined, of ? { repair: used, of, ...(step.exhausted ? { exhausted: true } : {}) } : {});
           continue;
         }
         await perform(node, false);

@@ -13,7 +13,7 @@ npm run demo
 
 `npm run demo` starts the whole stack with a paired runner, then takes one change of a small demo site through every stage and prints what each one did:
 
-1. **Build.** A scripted agent plays planner, builder, reviewer and tester, each step in its own sandbox. It runs no model and its sandbox may reach no host, which each step's containment receipt shows.
+1. **Build.** A scripted agent plays planner, builder, reviewer and tester, each step in its own sandbox. Its first build leaves the page's description empty, so the tester fails and the run sends the work back to the builder as Repair 1 of 2; after the repair both checks pass and the run waits at its approval gate. It runs no model and its sandbox may reach no host, which each step's containment receipt shows.
 2. **Ship it.** The approved diff becomes a draft pull request on a local Git server that answers the part of GitHub's API that Ship it uses.
 3. **Tend.** That server runs the pull request's commit check (the page has a title and a description) and reports it as a GitHub check run would. Tend sees it pass, and the demo promotes the pull request's head to the local preview.
 4. **Grow.** Grow audits the released page and drafts a campaign brief that cites the audit.
