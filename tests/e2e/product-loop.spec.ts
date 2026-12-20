@@ -1801,11 +1801,11 @@ test('live release: proof-checked URL, worker probe by commit, Live receipt and 
   await once(site,'listening');t.after(()=>site.close());
   const zone:Record<string,{a?:string;aaaa?:string;txt?:string;delayMs?:number}>={};
   const dns=await dnsStandIn(t,zone);
-  const {db,tenant,project,other,reviewer,token,request,ok,start,hook,until}=await loopStack(t,{TEND_DNS_SERVER:dns,TEND_LIVE_STUB_ORIGIN:'http://127.0.0.1:'+(site.address() as {port:number}).port,TEND_LIVE_WINDOW_SECONDS:'3'});
+  const {db,tenant,project,other,reviewer,operator,token,request,ok,start,hook,until}=await loopStack(t,{TEND_DNS_SERVER:dns,TEND_LIVE_STUB_ORIGIN:'http://127.0.0.1:'+(site.address() as {port:number}).port,TEND_LIVE_WINDOW_SECONDS:'3'});
   const txt=`project=${tenant}/${project}`, publicAddress='93.184.215.14';
   Object.assign(zone,{'live.shipgro.test':{a:publicAddress},'_shipgro.live.shipgro.test':{txt},'noproof.shipgro.test':{a:publicAddress},'private.shipgro.test':{a:'10.0.0.7'},'_shipgro.private.shipgro.test':{txt},'dual.shipgro.test':{a:publicAddress,aaaa:'fd000000000000000000000000000007'},'_shipgro.dual.shipgro.test':{txt},'docs6.shipgro.test':{a:publicAddress,aaaa:'3fff0000000000000000000000000007'},'_shipgro.docs6.shipgro.test':{txt},'foreign.shipgro.test':{a:publicAddress},'_shipgro.foreign.shipgro.test':{txt:`project=${tenant}/${other}`}});
-  await db`insert into memberships values(${tenant},${other},'outsider','owner')`;
-  const outsider=await token('outsider');
+  await db`insert into memberships values(${tenant},${other},'outsider','owner'),(${tenant},${project},'viewer','viewer')`;
+  const outsider=await token('outsider'), viewer=await token('viewer');
   await ok('tend',{op:'connect',installation:11,repository:12});
   const sha='c'.repeat(40), now=new Date().toISOString();
   await hook('pull_request',{number:7,title:'Faster signup',state:'open',updated_at:now,head:{sha}});
@@ -1855,6 +1855,25 @@ test('live release: proof-checked URL, worker probe by commit, Live receipt and 
   assert.deepEqual({status:incident.observation.status,sha:incident.observation.sha,environment:incident.observation.environment},{status:200,sha:'d'.repeat(40),environment:'live'});
   assert.match(incident.timeline.at(-1).message,/incident opened/);
   assert.equal((await request('grow',{op:'share',id:brief.id})).status,409,'no receipt for a mismatched release');
+
+  // OR-2: Propose a fix starts one Build change from the open incident, carrying Tend's evidence, and runs nothing.
+  const fix={type:'change.create',id:incident.incidentId,title:'Fix the live commit mismatch',origin:{incident:incident.incidentId,digest:incident.active.digest,sha}};
+  assert.equal((await request('commands',fix,viewer)).status,403);
+  assert.equal((await request('commands',fix,reviewer)).status,403);
+  assert.equal((await request('commands',{...fix,origin:{...fix.origin,sha:'e'.repeat(40)}})).status,409,'only the incident release');
+  assert.equal((await request('commands',{...fix,id:uuid(),origin:{...fix.origin,incident:uuid()}})).status,409,'only the open incident');
+  assert.equal((await request('commands',{...fix,id:uuid()})).status,400,'the command id is the incident id');
+  const proposed=await ok('commands',fix);
+  assert.equal((await ok('commands',fix)).subjectId,proposed.subjectId,'a second press returns the same change');
+  assert.equal((await ok('commands',{...fix,title:'Another title'},operator)).subjectId,proposed.subjectId,'so does another operator');
+  const fixChange=await ok('changes/'+proposed.subjectId,undefined,viewer);
+  assert.deepEqual([fixChange.title,fixChange.origin],[fix.title,fix.origin]);
+  for(const fact of [incident.incidentId,'live '+url,'HTTP 200','X-Release-Sha '+'d'.repeat(40),'approved commit '+sha,'Failing check runs: none on this commit','incident opened'])
+    assert.ok(fixChange.brief.includes(fact),fact);
+  const proposedTend=await ok('tend');
+  assert.equal(proposedTend.timeline.at(-1).message,`Fix proposed for incident ${incident.incidentId}: change ${proposed.subjectId} "${fix.title}"`);
+  assert.deepEqual([proposedTend.version,proposedTend.incident,proposedTend.active,proposedTend.observing],[incident.version,true,incident.active,undefined],'the proposal changes no release decision');
+  assert.deepEqual((await ok('ship')).filter((p:{change:string})=>p.change===proposed.subjectId),[],'nothing is pushed');
 
   // Revalidation: the accepted domain now resolves to a private address, so the worker connects nowhere.
   zone['live.shipgro.test']={a:'10.0.0.8'};served.hosts.length=0;served.sha=sha;

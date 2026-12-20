@@ -5,7 +5,17 @@ export const Command = z.strictObject({
   id: Id,
   type: z.literal("change.create"),
   title: z.string().trim().min(1).max(200),
-  origin: z.strictObject({ proposal: Id }).optional(),
+  // A change starts from a Grow proposal, or from an open Tend incident on the release with this digest and commit.
+  origin: z
+    .union([
+      z.strictObject({ proposal: Id }),
+      z.strictObject({
+        incident: Id,
+        digest: z.string().regex(/^sha256:[0-9a-f]{64}$/),
+        sha: z.string().regex(/^[0-9a-f]{40,64}$/),
+      }),
+    ])
+    .optional(),
 });
 export const Event = z.strictObject({
   id: Id,
@@ -28,6 +38,8 @@ export const ChangeSummary = z.strictObject({ id: Id, title: z.string() });
 export const ProjectChange = ChangeSummary.extend({
   delivered: z.boolean(),
   origin: Command.shape.origin,
+  /** Tend's evidence for a change proposed from an incident, written by the API when the change starts. */
+  brief: z.string().optional(),
 });
 export type ProjectChange = z.infer<typeof ProjectChange>;
 const Evidence = z.strictObject({
