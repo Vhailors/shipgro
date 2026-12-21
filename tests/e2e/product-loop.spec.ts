@@ -2203,14 +2203,17 @@ const via=h=>new Promise(ok=>{const s=net.connect(3128,'egress',()=>s.write('CON
   // Long enough that two runs' steps, and one run's reviewer and tester, are seen running at once.
   await new Promise(r=>setTimeout(r,2500));
   const secret=(fs.readFileSync('/run/room-credential','utf8').match(/"(sk-[^"]+)"/)||[])[1];
-  const reply={planner:'1. Add a line (planned by ${kind}) Key: '+secret,builder:'Built by ${kind} after '+handoff,reviewer:'Reviewed by ${kind} after '+handoff,tester:'Tested by ${kind} after '+handoff}[role]+' reach '+JSON.stringify(reach)+(role==='reviewer'||role==='tester'?'\\nVERDICT: pass':'');
+  // The tester fails a change titled Needs one repair until it holds a second build, and always fails Never passes.
+  const builds=(fs.readFileSync('/work/brief.txt','utf8').match(/ built: /g)||[]).length,change=(prompt.match(/^Change: (.*)$/m)||[])[1];
+  const fails=role==='tester'&&(change==='Never passes'||(change==='Needs one repair'&&builds<2));
+  const reply={planner:'1. Add a line (planned by ${kind}) Key: '+secret,builder:'Built by ${kind} after '+handoff,reviewer:'Reviewed by ${kind} after '+handoff,tester:'Tested by ${kind} after '+handoff+' builds '+builds}[role]+' reach '+JSON.stringify(reach)+(role==='reviewer'||role==='tester'?(fails?'\\nVERDICT: fail':'\\nVERDICT: pass'):'');
   ${kind === "codex"
     ? `for(const e of [{type:'thread.started'},{type:'turn.started'},{type:'item.completed',item:{type:'agent_message',text:reply}},{type:'turn.completed'}])console.log(JSON.stringify(e));`
     : `for(const e of [{type:'system',subtype:'init'},{type:'result',subtype:'success',is_error:false,result:reply}])console.log(JSON.stringify(e));`}
 })();
 `;
 }
-test("engine: planner, builder, reviewer and tester on Codex and Claude Code, two changes at once, relay handoffs and containment receipts", { timeout: 240000 }, async (t) => {
+test("engine: planner, builder, reviewer and tester on Codex and Claude Code, two changes at once, relay handoffs, containment receipts and repairs", { timeout: 420000 }, async (t) => {
   const url = await freshDatabase(t), db = postgres(url);
   t.after(() => db.end());
   await db.unsafe(await readFile("packages/db/migrations/001_core.sql", "utf8"));
@@ -2368,6 +2371,45 @@ syncBuiltinESMExports();`);
   await get("engine/" + runs[1].id, { decision: "reject" });
   assert.equal((await read(runs[0].id)).cursor.status, "succeeded");
   assert.equal((await read(runs[1].id)).cursor.status, "failed");
+  // PR-15 and ADR 0008: a failed verdict returns to the builder twice, with the failing replies, before the run fails.
+  const [repairable, hopeless] = [await create("Needs one repair"), await create("Never passes")];
+  const repaired = (await get("engine", { change: repairable, agents: mixed })).id as string,
+    exhausted = (await get("engine", { change: hopeless, agents: inverse })).id as string;
+  const settled = async (id: string, statuses: string[]) => {
+    for (let i = 0; ; i++) {
+      const state = await read(id);
+      if (statuses.includes(state.cursor.status)) return state;
+      if (i > 900 || ["failed", "interrupted", "succeeded", "waiting"].includes(state.cursor.status)) assert.fail(`run ended ${state.cursor.status}: ` + JSON.stringify(state.events.filter((e: any) => ["repair.started", "attempt.finished", "run.failed"].includes(e.type))));
+      await wait(200);
+    }
+  };
+  const first = await settled(repaired, ["waiting"]);
+  const repairs = first.events.filter((e: any) => e.type === "repair.started").map((e: any) => e.data);
+  assert.deepEqual(repairs.map((r: any) => [r.label, r.node, r.verdicts.map((v: any) => v.node)]), [["Repair 1 of 2", "builder", ["tester"]]], "the failed tester sent the work back once");
+  assert.match(repairs[0].verdicts[0].reply, /builds 1 [^]*VERDICT: fail$/, "the repair carries the tester's failing reply");
+  const { room: afterRepair } = await get("room");
+  const repairMessage = afterRepair.messages.find((m: any) => m.id === repairs[0].message);
+  assert.deepEqual([repairMessage.parent, repairMessage.actor, repairMessage.recipient, repairMessage.depth], [undefined, "owner", "agent:implement", 0], "the repair opened its own thread to the builder");
+  assert.match(repairMessage.text, /^Repair 1 of 2 for Needs one repair: tester failed\.\ntester: Tested by claude-code after Built by claude-code[^]*VERDICT: fail/, "the room shows the repair with the failing verdict");
+  const rechecks = afterRepair.messages.filter((m: any) => m.parent === repairMessage.id);
+  assert.deepEqual(rechecks.map((m: any) => m.recipient).sort(), ["agent:check", "agent:review"], "the repaired build went to the reviewer and tester through the relay");
+  const diffs = first.events.filter((e: any) => e.type === "diff.saved").map((e: any) => e.data);
+  const builds = first.events.filter((e: any) => e.type === "step.receipt" && e.data.node === "builder").map((e: any) => e.data.receipt.diff.sha256);
+  assert.equal(diffs.length, 2, "each build saved a diff");
+  assert.notEqual(diffs[0].artifact, diffs[1].artifact);
+  assert.deepEqual(builds, diffs.map((d: any) => d.sha256), "each build has its own containment receipt naming its diff");
+  const repairedDiff = await (await call("artifacts/" + diffs[1].artifact)).text();
+  assert.match(repairedDiff, /^\+claude-code built: Repair 1 of 2 for Needs one repair: tester failed\.$/m, "the builder worked from the repair handoff, on top of its first build");
+  const gate = first.events.findIndex((e: any) => e.type === "gate.waiting"), lastTest = first.events.findLastIndex((e: any) => e.type === "attempt.finished" && e.data.node === "tester");
+  assert.ok(lastTest < gate && first.events[lastTest].data.outcome === "success" && first.events.filter((e: any) => e.type === "gate.waiting").length === 1, "the run reached its gate only after the tester passed");
+  await get("engine/" + repaired, { decision: "approve" });
+  assert.equal((await read(repaired)).cursor.status, "succeeded");
+  const failed = await settled(exhausted, ["failed"]);
+  assert.deepEqual(failed.events.filter((e: any) => e.type === "repair.started").map((e: any) => e.data.label), ["Repair 1 of 2", "Repair 2 of 2"], "the hopeless run was repaired twice");
+  assert.equal(failed.events.filter((e: any) => e.type === "diff.saved").length, 3, "each of its three builds saved a diff");
+  assert.ok(!failed.events.some((e: any) => e.type === "gate.waiting"), "a run whose checks never passed never reached the gate");
+  assert.deepEqual(failed.events.find((e: any) => e.type === "edge.taken" && e.data.exhausted)?.data, { node: "verdicts", outcome: "failure", repair: 2, of: 2, exhausted: true }, "the third failure took the exhaustion route");
+  assert.equal(failed.events.at(-1).type, "run.failed");
   await assert.rejects(db`update engine_events set type='edited'`, /immutable record/, "the run timeline is append-only");
   const left = execFileSync("docker", ["network", "ls", "-q", "--filter", `label=room=${tenant}-${project}`], { encoding: "utf8" }).trim();
   assert.equal(left, "", "every step's network was removed with its sandbox");

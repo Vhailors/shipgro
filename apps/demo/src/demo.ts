@@ -172,15 +172,18 @@ const state = await until("The engine run reaching its approval gate", 300, asyn
   for (const e of s.events.slice(shown)) {
     if (e.type === "attempt.started") say(`  ${e.data.role} started in its own sandbox`);
     if (e.type === "handoff.sent") say(`  ${e.data.from} handed to ${e.data.to}: ${String(e.data.text).split("\n")[0]}`);
+    if (e.type === "repair.started") say(`  ${e.data.label}: ${e.data.verdicts.map((v: { node: string }) => v.node).join(" and ")} failed, so the work went back to the builder`);
     if (e.type === "step.receipt") say(`  ${e.data.node} receipt: allowed hosts ${JSON.stringify(e.data.receipt.allowedHosts)}, refused ${e.data.receipt.refused.length}, diff ${e.data.receipt.diff ? e.data.receipt.diff.bytes + " bytes" : "none"}`);
   }
   shown = s.events.length;
   if (["failed", "interrupted", "succeeded"].includes(s.cursor.status)) fail(`the engine run ended ${s.cursor.status}: ${JSON.stringify(s.events.at(-1)?.data)}`);
   return s.cursor.status === "waiting" ? s : undefined;
 });
-const saved = state.events.find((e) => e.type === "diff.saved")!.data as { artifact: string; sha256: string; bytes: number };
+// The repaired diff is the one the reviewer and tester passed, so it is the one Ship it takes.
+const saved = state.events.findLast((e) => e.type === "diff.saved")!.data as { artifact: string; sha256: string; bytes: number };
+const repairs = state.events.filter((e) => e.type === "repair.started").length;
 await call("engine/" + run, { decision: "approve" });
-say(`Build: the reviewer and tester passed; approved the run at its gate. The builder's diff is ${saved.bytes} bytes, sha256 ${saved.sha256.slice(0, 12)}.`);
+say(`Build: the reviewer and tester passed after ${repairs} repair${repairs === 1 ? "" : "s"}; approved the run at its gate. The builder's diff is ${saved.bytes} bytes, sha256 ${saved.sha256.slice(0, 12)}.`);
 
 // 6. Ship it: the approved diff becomes a draft pull request on the local Git server.
 type Ship = { change: string; number: number | null; url: string | null; state: string | null; head: string | null; checks: string | null };
