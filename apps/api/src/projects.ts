@@ -26,7 +26,8 @@ import {
   newRoom,
   Stage,
   TerminalOp,
-  TerminalView, PhoneItem, PhoneCommand, RunnerRoster, ShipPull, RoleAgents, ROSTER_NAME, StepJob, StepResult } from "@loop/contracts";
+  TerminalView, PhoneItem, PhoneCommand, RunnerRoster, ShipPull, RoleAgents, ROSTER_NAME, StepJob, StepResult, MonitorCommand } from "@loop/contracts";
+import { cancelMonitor, listMonitors, monitorPlan, monitorSchema, nextNight, scheduleMonitor } from "../../../packages/tend/src/monitors.ts";
 import { RunEngine } from "../../../packages/engine/src/engine.ts";
 import { ActiveRun, RunStore } from "../../../packages/engine/src/store.ts";
 import { stageOf } from "../../../packages/engine/src/roles.ts";
@@ -1504,6 +1505,31 @@ async function handle(req: IncomingMessage, res: ServerResponse, door = false) {
         return;
       }
       return json(res, state);
+    }
+    // Scheduled checks on the active release. Their results are evidence for the Tend lane: nothing here or in the
+    // worker that records them promotes, rolls back or deploys.
+    if (route === "monitors" && !tail.length && ["GET", "POST"].includes(req.method ?? "")) {
+      const role = await membership(db);
+      await monitorSchema(db);
+      const scope = { tenant, project };
+      if (req.method === "GET") return json(res, await listMonitors(db, scope));
+      if (role !== "owner" && role !== "operator") deny(403);
+      const cmd = MonitorCommand.parse(await body(req));
+      if (cmd.op === "cancel") {
+        if (!(await cancelMonitor(db, scope, cmd.id))) deny(404);
+        return json(res, { id: cmd.id, cancelled: true });
+      }
+      await tendSchema();
+      const [row] = await db`select snapshot from tend_projects where tenant=${tenant} and project=${project}`;
+      const active = (row?.snapshot as Tend | undefined)?.active;
+      if (!active) throw new Failure(409, "no-active-release");
+      const plan = monitorPlan.parse({
+        release: active.sha,
+        check: cmd.check.kind === "preview" ? { kind: "preview", template: active.template } : cmd.check,
+        intervalSeconds: cmd.every === "nightly" ? 86400 : cmd.every,
+      });
+      const id = await scheduleMonitor(db, scope, plan, cmd.every === "nightly" ? nextNight() : undefined);
+      return json(res, { id });
     }
     if (
       route === "room" &&

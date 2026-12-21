@@ -249,6 +249,12 @@ textarea {
   background: #d7f4e8;
   color: #00724f;
 }
+/* Each scheduled check ends in its Cancel button, so the next check needs a visible break above it. */
+.room-page .monitor + .monitor {
+  margin-top: 20px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+}
 .w-grow .tag {
   background: #161616;
   color: #ffe14a;
