@@ -1861,7 +1861,8 @@ test('live release: proof-checked URL, worker probe by commit, Live receipt and 
   assert.equal((await request('commands',fix,viewer)).status,403);
   assert.equal((await request('commands',fix,reviewer)).status,403);
   assert.equal((await request('commands',{...fix,origin:{...fix.origin,sha:'e'.repeat(40)}})).status,409,'only the incident release');
-  assert.equal((await request('commands',{...fix,id:uuid(),origin:{...fix.origin,incident:uuid()}})).status,409,'only the open incident');
+  const closed=uuid();
+  assert.equal((await request('commands',{...fix,id:closed,origin:{...fix.origin,incident:closed}})).status,409,'only the open incident');
   assert.equal((await request('commands',{...fix,id:uuid()})).status,400,'the command id is the incident id');
   const proposed=await ok('commands',fix);
   assert.equal((await ok('commands',fix)).subjectId,proposed.subjectId,'a second press returns the same change');
