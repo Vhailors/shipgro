@@ -2,7 +2,8 @@
 // local Git server, starts the stack with a paired runner (compose.yaml and compose.demo.yaml), then drives one change
 // through Build (a scripted agent as planner, builder, reviewer and tester), Ship it (a draft pull request on the local
 // Git server), Tend (the pull request's commit check, then a promotion to the local preview) and Grow (the released
-// page's audit and a campaign draft), and prints the project room's link. It imports only Node, so the host needs no
+// page's audit and a campaign draft). That change goes out on loan, so the demo then merges it and three more and shows
+// the engine keeping its removal working. It prints the project room's link. It imports only Node, so the host needs no
 // installed packages: Docker, Git and Node run it.
 import { execFileSync, spawnSync } from "node:child_process";
 import { generateKeyPairSync, randomBytes, randomUUID } from "node:crypto";
@@ -91,6 +92,14 @@ if (!existsSync(clone)) {
   git(clone, "commit", "-q", "-m", "Acme signup page");
   git(clone, "push", "-q", "origin", "HEAD:master");
 }
+// An earlier run merged its changes, so the site goes back to its first page. The engine then finds nothing left of the
+// earlier loan and stops testing its removal.
+git(clone, "pull", "-q", "--ff-only", "origin", "master");
+for (const file of ["index.html", "check.sh"]) copyFileSync(join(source, "apps/demo/site", file), join(clone, file));
+if (git(clone, "status", "--porcelain")) {
+  git(clone, "commit", "-q", "-a", "-m", "Start the demo site over");
+  git(clone, "push", "-q", "origin", "HEAD:master");
+}
 mkdirSync(join(home, "state"), { recursive: true, mode: 0o700 });
 copyFileSync(join(source, "apps/demo/agent.sh"), join(home, "agent"));
 chmodSync(join(home, "agent"), 0o755);
@@ -151,51 +160,85 @@ async function until<T>(what: string, seconds: number, read: () => Promise<T | u
   fail(`${what} did not happen within ${seconds} seconds.`);
 }
 
-// 5. Build: one change through the four roles, each played by the scripted agent in its own sandbox.
+// 5. Build: one change through the four roles, each played by the scripted agent in its own sandbox, and then its removal.
 const runner = await until("The runner pairing", 120, async () => {
   const r = await call<{ online: boolean; roster: Record<string, string> | null }>("room");
   return r.online && r.roster?.Scripted === "supported" ? r : undefined;
 });
 say(`The runner is paired and qualified the scripted agent in its sandbox (Codex: ${runner.roster!.Codex}, Claude Code: ${runner.roster!["Claude Code"]}).`);
-const title = "Describe the signup page for search results";
-const change = (await call<{ subjectId: string }>("commands", { id: randomUUID(), type: "change.create", title })).subjectId;
-say(`Created the change "${title}".`);
 await call("tend", { op: "connect", installation: 1, repository: 1 });
 const agents = { planner: "scripted", builder: "scripted", reviewer: "scripted", tester: "scripted" };
-const { id: run } = await call<{ id: string }>("engine", { change, agents });
-say("Build: started the engine run: planner, then builder, then reviewer and tester side by side.");
 type RunEvent = { sequence: number; type: string; data: Record<string, any> };
 type RunState = { cursor: { status: string }; events: RunEvent[] };
-let shown = 0;
-const state = await until("The engine run reaching its approval gate", 300, async () => {
-  const s = await call<RunState>("engine/" + run);
-  for (const e of s.events.slice(shown)) {
-    if (e.type === "attempt.started") say(`  ${e.data.role} started in its own sandbox`);
-    if (e.type === "handoff.sent") say(`  ${e.data.from} handed to ${e.data.to}: ${String(e.data.text).split("\n")[0]}`);
-    if (e.type === "repair.started") say(`  ${e.data.label}: ${e.data.verdicts.map((v: { node: string }) => v.node).join(" and ")} failed, so the work went back to the builder`);
-    if (e.type === "step.receipt") say(`  ${e.data.node} receipt: allowed hosts ${JSON.stringify(e.data.receipt.allowedHosts)}, refused ${e.data.receipt.refused.length}, diff ${e.data.receipt.diff ? e.data.receipt.diff.bytes + " bytes" : "none"}`);
-  }
-  shown = s.events.length;
-  if (["failed", "interrupted", "succeeded"].includes(s.cursor.status)) fail(`the engine run ended ${s.cursor.status}: ${JSON.stringify(s.events.at(-1)?.data)}`);
-  return s.cursor.status === "waiting" ? s : undefined;
-});
-// The repaired diff is the one the reviewer and tester passed, so it is the one Ship it takes.
-const saved = state.events.findLast((e) => e.type === "diff.saved")!.data as { artifact: string; sha256: string; bytes: number };
-const repairs = state.events.filter((e) => e.type === "repair.started").length;
-await call("engine/" + run, { decision: "approve" });
-say(`Build: the reviewer and tester passed after ${repairs} repair${repairs === 1 ? "" : "s"}; approved the run at its gate. The builder's diff is ${saved.bytes} bytes, sha256 ${saved.sha256.slice(0, 12)}.`);
-
-// 6. Ship it: the approved diff becomes a draft pull request on the local Git server.
+type Saved = { artifact: string; sha256: string; bytes: number };
+/** Creates a change, runs it through the engine and approves it at its gate; loud prints each step. */
+async function build(title: string, loan: Record<string, unknown> | undefined, loud: boolean) {
+  const change = (await call<{ subjectId: string }>("commands", { id: randomUUID(), type: "change.create", title, loan })).subjectId;
+  say(`Created the change "${title}".`);
+  const { id: run } = await call<{ id: string }>("engine", { change, agents });
+  if (loud) say("Build: started the engine run: planner, then builder, then reviewer and tester side by side.");
+  let shown = 0;
+  const state = await until("The engine run reaching its approval gate", 300, async () => {
+    const s = await call<RunState>("engine/" + run);
+    for (const e of loud ? s.events.slice(shown) : []) {
+      if (e.type === "attempt.started") say(`  ${e.data.node === "removal" ? "tester, on the page with the change taken out again," : e.data.role} started in its own sandbox`);
+      if (e.type === "handoff.sent") say(`  ${e.data.from} handed to ${e.data.to}: ${String(e.data.text).split("\n")[0]}`);
+      if (e.type === "repair.started") say(`  ${e.data.label}: ${e.data.verdicts.map((v: { node: string }) => v.node).join(" and ")} failed, so the work went back to the builder`);
+      if (e.type === "step.receipt") say(`  ${e.data.node} receipt: allowed hosts ${JSON.stringify(e.data.receipt.allowedHosts)}, refused ${e.data.receipt.refused.length}, diff ${e.data.receipt.diff ? e.data.receipt.diff.bytes + " bytes" : "none"}`);
+    }
+    shown = s.events.length;
+    if (["failed", "interrupted", "succeeded"].includes(s.cursor.status)) fail(`the engine run ended ${s.cursor.status}: ${JSON.stringify(s.events.at(-1)?.data)}`);
+    return s.cursor.status === "waiting" ? s : undefined;
+  });
+  // A repaired diff is the one the reviewer and tester passed, so the newest is the one Ship it takes.
+  const saved = state.events.findLast((e) => e.type === "diff.saved")!.data as Saved;
+  const repairs = state.events.filter((e) => e.type === "repair.started").length;
+  await call("engine/" + run, { decision: "approve" });
+  say(`Build: the reviewer and tester passed after ${repairs} repair${repairs === 1 ? "" : "s"}; approved the run at its gate. The builder's diff is ${saved.bytes} bytes, sha256 ${saved.sha256.slice(0, 12)}.`);
+  return { change, title, saved };
+}
 type Ship = { change: string; number: number | null; url: string | null; state: string | null; head: string | null; checks: string | null };
-const pull = await call<Ship>("ship", { change, artifact: saved.artifact, sha256: saved.sha256 });
-say(`Ship it: opened draft pull request #${pull.number} at ${pull.head?.slice(0, 7)}: ${pull.url}`);
+/** Ships an approved diff as a draft pull request and waits for its commit check. */
+async function ship({ change, saved }: { change: string; saved: Saved }) {
+  const pull = await call<Ship>("ship", { change, artifact: saved.artifact, sha256: saved.sha256 });
+  say(`Ship it: opened draft pull request #${pull.number} at ${pull.head?.slice(0, 7)}: ${pull.url}`);
+  const checked = await until("Tend observing the pull request's commit check", 90, async () => {
+    const p = (await call<Ship[]>("ship")).find((x) => x.change === change);
+    return p?.checks?.startsWith("Observed checks passed") ? p : undefined;
+  });
+  say(`Tend: the commit check page-meta passed on ${checked.head?.slice(0, 7)}. ${checked.checks}`);
+  return pull;
+}
+type Check = { head: string | null; state: "passed" | "failed" | "gone"; artifact: string | null; sha256: string | null; added: number; removed: number; repairs: number; reason: string | null };
+const checksOf = async (change: string) => (await call<{ change: string; checks: Check[] }[]>("loans")).find((l) => l.change === change)!.checks;
+/** Merges a pull request as a person would on its page, then brings the runner's clone up to date as its operator would. */
+async function merge(number: number | null) {
+  const r = await fetch(`${forgePages}/acme/demo-site/pull/${number}/merge`, { method: "POST", redirect: "manual" });
+  if (r.status !== 303) fail(`merging pull request #${number} answered ${r.status}.`);
+  git(clone, "pull", "-q", "--ff-only", "origin", "master");
+  const head = git(clone, "rev-parse", "HEAD");
+  say(`Merged pull request #${number}; the site is now at ${head.slice(0, 7)}.`);
+  return head;
+}
+/** Waits for the engine's own test of the loaned change's removal at a commit; nothing here asks for it. */
+async function removalAt(change: string, head: string, about: string) {
+  const check = await until(`The removal's test at ${head.slice(0, 7)}`, 300, async () => (await checksOf(change)).find((c) => c.head === head));
+  if (check.state !== "passed") fail(`the removal ended ${check.state} at ${head.slice(0, 7)}: ${check.reason}`);
+  say(`Return date: ${about}, the removal ${check.repairs ? `no longer fitted, so the builder reworked it ${check.repairs === 1 ? "once" : check.repairs + " times"}; it now applies` : "still applies"} at ${head.slice(0, 7)} and passes the checks (${check.removed} line${check.removed === 1 ? "" : "s"} out, sha256 ${check.sha256!.slice(0, 12)}).`);
+  return check;
+}
 
-// 7. Tend: the local Git server's commit check reaches Tend, which then lets the release be promoted.
-const checked = await until("Tend observing the pull request's commit check", 90, async () => {
-  const p = (await call<Ship[]>("ship")).find((x) => x.change === change);
-  return p?.checks?.startsWith("Observed checks passed") ? p : undefined;
-});
-say(`Tend: the commit check page-meta passed on ${checked.head?.slice(0, 7)}. ${checked.checks}`);
+const due = new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10);
+const loan = { measure: "visits from search a week", target: 40, due, missed: "return" };
+say(`The first change goes out on loan: it promises at least ${loan.target} ${loan.measure} by ${due}, or its owner is asked to return it.`);
+const feature = await build("Describe the signup page for search results", loan, true);
+const made = (await checksOf(feature.change)).find((c) => c.head === null)!;
+say(`Return date: the removal was built with the change and passed the same checks (${made.removed} line out, sha256 ${made.sha256!.slice(0, 12)}).`);
+
+// 6. Ship it: the approved diff becomes a draft pull request on the local Git server, whose commit check reaches Tend.
+const pull = await ship(feature);
+
+// 7. Tend: the passed check lets the release be promoted.
 const tend = await call<{ version: number }>("tend");
 const approved = await call<{ approval: { id: string } }>("tend", { op: "approve", version: tend.version, kind: "promote", change: `pulls/${pull.number}`, template: "signup" });
 const released = await call<{ observation?: { status: number }; incident: boolean }>("tend", { op: "execute", id: approved.approval.id });
@@ -206,6 +249,24 @@ say(`Tend: promoted the pull request's head to the local preview, which answered
 const campaign = await call<{ id: string; audit: { url: string; title: string | null; scope: string; at: string }; brief: string; state: string }>("grow", { op: "brief" });
 say(`Grow: audited the released page ${campaign.audit.url} (${campaign.audit.scope}); its title reads "${campaign.audit.title}".`);
 say(`Grow: drafted a campaign brief: ${campaign.brief}`);
+
+// 9. Return date: the change ships, then others merge on top of it. After each merge the engine tests the removal again by
+// itself; the last one rewords the change's own line, so the removal no longer fits and the builder reworks it.
+await removalAt(feature.change, await merge(pull.number), "with the change merged");
+for (const [title, about] of [
+  ["Fit the signup page to phones", "after one later change"],
+  ["Say when the account is ready", "after two later changes"],
+  ["Mention the free plan in search results", "after a third change reworded the same line"],
+] as const)
+  await removalAt(feature.change, await merge((await ship(await build(title, undefined, false))).number), about);
+const newest = (await checksOf(feature.change)).at(-1)!;
+const page = await fetch(`${api}/projects/${tenant}/${project}/artifacts/${newest.artifact}`, { headers: { authorization: "Bearer " + token } });
+if (!page.ok) fail(`the removal's diff answered ${page.status}.`);
+// The host's own Git confirms it: the stored diff applies exactly to the newest commit.
+const removal = await page.text();
+execFileSync("git", ["-C", clone, "apply", "--check", "-"], { input: removal });
+say(`Return date: the diff that returns the change today, for an owner to approve by ${due}:`);
+console.log(removal.trimEnd().replace(/^/gm, "    "));
 
 console.log(`
 First agent run finished in ${elapsed()}.

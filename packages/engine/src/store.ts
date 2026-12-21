@@ -1,4 +1,5 @@
 import type postgres from "postgres";
+import type { RemovalCheck } from "../../contracts/src/index.ts";
 import { cursorSchema, attemptSchema, parseWorkflow, type Attempt, type Cursor, type Workflow } from "./workflow.ts";
 
 // Applied before the first engine read, and safe to apply again. immutable_record comes from 001_core.sql.
@@ -8,6 +9,9 @@ const schema = [
   `create unique index if not exists engine_runs_active on engine_runs(tenant_id,project_id,change_id) where cursor->>'status' in ('queued','running','waiting')`,
   `create table if not exists engine_events(tenant_id uuid not null,project_id uuid not null,run_id uuid not null,sequence int not null,type text not null,data jsonb not null,occurred_at timestamptz not null default clock_timestamp(),primary key(tenant_id,project_id,run_id,sequence),foreign key(tenant_id,project_id,run_id) references engine_runs)`,
   `create or replace trigger engine_events_append_only before update or delete or truncate on engine_events for each statement execute function immutable_record()`,
+  // Every test of the removal of a change on loan, one per run.
+  `create table if not exists change_removals(tenant_id uuid not null,project_id uuid not null,run_id uuid not null,change_id uuid not null,feature text not null,head text,state text not null check(state in ('passed','failed','gone')),artifact uuid,sha256 text,added int not null,removed int not null,repairs int not null,reason text,at timestamptz not null default clock_timestamp(),primary key(tenant_id,project_id,run_id),foreign key(tenant_id,project_id,run_id) references engine_runs)`,
+  `create or replace trigger change_removals_append_only before update or delete or truncate on change_removals for each statement execute function immutable_record()`,
 ];
 export type Run = { id: string; change: string; actor: string; graph: Workflow; cursor: Cursor; sequence: number };
 export type RunEvent = { sequence: number; type: string; data: Record<string, unknown>; at: string };
@@ -78,6 +82,28 @@ export class RunStore {
     await this.schema();
     const rows = await this.db`select id,change_id,cursor from engine_runs where tenant_id=${this.tenant} and project_id=${this.project} order by (select min(occurred_at) from engine_events e where e.tenant_id=engine_runs.tenant_id and e.project_id=engine_runs.project_id and e.run_id=engine_runs.id) desc limit 100`;
     return rows.map((r) => ({ id: r.id as string, change: r.change_id as string, status: cursorSchema.parse(r.cursor).status }));
+  }
+  /** Records a run's one removal test; a repeat for the same run keeps the first. */
+  async recordRemoval(change: string, r: Omit<RemovalCheck, "at">) {
+    await this.schema();
+    await this.db`insert into change_removals(tenant_id,project_id,run_id,change_id,feature,head,state,artifact,sha256,added,removed,repairs,reason)
+      values(${this.tenant},${this.project},${r.run},${change},${r.feature},${r.head},${r.state},${r.artifact},${r.sha256},${r.added},${r.removed},${r.repairs},${r.reason}) on conflict do nothing`;
+  }
+  /** Removal tests by change, oldest first. */
+  async removals(): Promise<Map<string, RemovalCheck[]>> {
+    await this.schema();
+    const rows = await this.db`select * from change_removals where tenant_id=${this.tenant} and project_id=${this.project} order by at`;
+    const byChange = new Map<string, RemovalCheck[]>();
+    for (const r of rows) {
+      const { run_id: run, feature, head, state, artifact, sha256, added, removed, repairs, reason } = r;
+      byChange.set(r.change_id, [...(byChange.get(r.change_id) ?? []), { run, feature, head, state, artifact, sha256, added, removed, repairs, reason, at: new Date(r.at).toISOString() }]);
+    }
+    return byChange;
+  }
+  async removalRunning() {
+    await this.schema();
+    const rows = await this.db`select 1 from engine_runs where tenant_id=${this.tenant} and project_id=${this.project} and graph->>'purpose'='removal' and cursor->>'status' in ('queued','running') limit 1`;
+    return rows.length > 0;
   }
   async unfinished() {
     await this.schema();

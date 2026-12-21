@@ -1,7 +1,8 @@
 // The demo's local Git server: it hosts the demo site's repository and answers the part of GitHub's REST API that
 // Ship it uses (App installation tokens, the repository, pull requests), so a first run needs no GitHub account. It
 // runs a commit check on each pull request's head and reports it to Tend as GitHub would, as a signed check_run
-// delivery, and serves the release preview Tend and Grow read. It runs in the API's network namespace
+// delivery, merges a pull request when a person presses Merge on its page, which it reports the same way, and serves the
+// release preview Tend and Grow read. It runs in the API's network namespace
 // (compose.demo.yaml), where the API reaches it on 127.0.0.1 as its loopback-only settings require. It imports only
 // Node and Tend's preview pages, so it needs no installed packages.
 import { createHash, createHmac, createPublicKey, randomBytes, randomUUID, verify } from "node:crypto";
@@ -31,7 +32,7 @@ if (!app || !(installation > 0) || !(repository > 0) || !(checkApp > 0) || !chec
   throw Error("SHIP_APP_ID, TEND_INSTALLATION_ID, TEND_REPOSITORY_ID, TEND_CHECK_APP, TEND_CHECK_NAME and TEND_WEBHOOK_SECRET are required");
 
 type Check = { id: number; conclusion: "success" | "failure"; summary: string; started: string; completed: string };
-type Pull = { number: number; title: string; body: string; head: string; base: string; draft: boolean; created: string; check?: Check & { sha: string } };
+type Pull = { number: number; title: string; body: string; head: string; base: string; draft: boolean; created: string; check?: Check & { sha: string }; merged?: { at: string; commit: string; head: string } };
 const store = join(root, "pulls.json");
 const pulls: Pull[] = JSON.parse(await readFile(store, "utf8").catch(() => "[]"));
 const persist = () => writeFile(store, JSON.stringify(pulls, null, 2));
@@ -67,68 +68,84 @@ const authorized = (header: string | undefined) => {
   return !!token && (tokens.get(token) ?? 0) > Date.now();
 };
 async function view(p: Pull) {
-  const sha = (await headOf(p.head)) ?? "0".repeat(40);
+  const sha = p.merged?.head ?? (await headOf(p.head)) ?? "0".repeat(40);
   return {
     number: p.number,
     title: p.title,
     html_url: `${page}/${full}/pull/${p.number}`,
-    state: "open",
-    draft: p.draft,
-    merged_at: null,
-    updated_at: p.created,
+    state: p.merged ? "closed" : "open",
+    draft: p.draft && !p.merged,
+    merged_at: p.merged?.at ?? null,
+    merge_commit_sha: p.merged?.commit ?? null,
+    updated_at: p.merged?.at ?? p.created,
     head: { ref: p.head, sha },
     base: { ref: p.base },
   };
 }
 /**
- * The commit check: the demo site's index.html at the pull request's head has a title and a description. It reads the
- * file from Git and never runs the change's code.
+ * The commit check: the demo site's index.html at the pull request's head has a title and no empty description. It reads
+ * the file from Git and never runs the change's code.
  */
 async function runCheck(p: Pull) {
   const sha = await headOf(p.head);
   if (!sha) return;
   const started = new Date().toISOString();
   const html = await git("show", sha + ":index.html").catch(() => "");
-  const missing = [!/<title>[^<]/.test(html) && "a title", !/<meta name="description" content="[^"]/.test(html) && "a description"].filter(Boolean);
+  const faults = [!/<title>[^<]/.test(html) && "no title", /<meta name="description" content=""/.test(html) && "an empty description"].filter(Boolean);
   const check = {
     id: 1000 + p.number,
     sha,
-    conclusion: missing.length ? ("failure" as const) : ("success" as const),
-    summary: missing.length ? `index.html has no ${missing.join(" and no ")}` : "index.html has a title and a description",
+    conclusion: faults.length ? ("failure" as const) : ("success" as const),
+    summary: faults.length ? `index.html has ${faults.join(" and ")}` : "index.html has a title and no empty description",
     started,
     completed: new Date().toISOString(),
   };
   p.check = check;
   await persist();
-  const delivery = Buffer.from(
-    JSON.stringify({
-      action: "completed",
-      installation: { id: installation },
-      repository: { id: repository, full_name: full },
-      check_run: {
-        id: check.id,
-        name: checkName,
-        app: { id: checkApp },
-        head_sha: sha,
-        status: "completed",
-        conclusion: check.conclusion,
-        started_at: check.started,
-        completed_at: check.completed,
-      },
-    }),
-  );
+  await deliver("check_run", {
+    action: "completed",
+    check_run: {
+      id: check.id,
+      name: checkName,
+      app: { id: checkApp },
+      head_sha: sha,
+      status: "completed",
+      conclusion: check.conclusion,
+      started_at: check.started,
+      completed_at: check.completed,
+    },
+  });
+}
+/** Reports one event to Tend as GitHub would: a signed webhook delivery. */
+async function deliver(event: "check_run" | "pull_request", data: Record<string, unknown>) {
+  const delivery = Buffer.from(JSON.stringify({ ...data, installation: { id: installation }, repository: { id: repository, full_name: full } }));
   const signature = "sha256=" + createHmac("sha256", secret).update(delivery).digest("hex");
   // Tend answers 404 until the project connects the repository; the demo connects it before it ships.
   for (let attempt = 0; attempt < 60; attempt++) {
     const r = await fetch(hook, {
       method: "POST",
       body: delivery,
-      headers: { "content-type": "application/json", "x-github-event": "check_run", "x-github-delivery": randomUUID(), "x-hub-signature-256": signature },
+      headers: { "content-type": "application/json", "x-github-event": event, "x-github-delivery": randomUUID(), "x-hub-signature-256": signature },
     }).catch(() => undefined);
-    if (r?.ok) return console.log(`check ${checkName} ${check.conclusion} on ${sha.slice(0, 7)} delivered to Tend`);
+    if (r?.ok) return console.log(`${event} delivered to Tend`);
     await new Promise((ok) => setTimeout(ok, 1000));
   }
-  console.error(`check ${checkName} on ${sha.slice(0, 7)} was not delivered`);
+  console.error(`${event} was not delivered`);
+}
+/** Merges a pull request into the default branch as a merge commit; answers false when it conflicts. */
+async function merge(p: Pull) {
+  const [onto, head] = [await headOf(p.base), await headOf(p.head)];
+  if (!onto || !head) return false;
+  const tree = await git("merge-tree", "--write-tree", onto, head).catch(() => null);
+  if (!tree) return false;
+  const person = ["-c", "user.name=ShipGro demo", "-c", "user.email=demo@shipgro.invalid"];
+  const commit = await git(...person, "commit-tree", tree, "-p", onto, "-p", head, "-m", `Merge pull request #${p.number}: ${p.title}`);
+  // The old value guards against a push that landed since it was read.
+  await git("update-ref", "refs/heads/" + p.base, commit, onto);
+  p.merged = { at: new Date().toISOString(), commit, head };
+  await persist();
+  await deliver("pull_request", { action: "closed", pull_request: await view(p) });
+  return true;
 }
 /** Git's smart HTTP, through git http-backend; pushing and fetching both need an installation token. */
 function smartHttp(req: IncomingMessage, res: ServerResponse, url: URL) {
@@ -168,15 +185,16 @@ function smartHttp(req: IncomingMessage, res: ServerResponse, url: URL) {
 }
 async function pullPage(p: Pull) {
   const v = await view(p);
-  const diff = await git("diff", "--no-color", `refs/heads/${p.base}...${v.head.sha}`).catch(() => "");
+  const diff = await git("diff", "--no-color", p.merged ? `${p.merged.commit}^1...${v.head.sha}` : `refs/heads/${p.base}...${v.head.sha}`).catch(() => "");
   const check = p.check && p.check.sha === v.head.sha ? `${checkName}: ${p.check.conclusion} - ${p.check.summary}` : `${checkName}: not run for this head`;
   return `<!doctype html><meta charset="utf-8"><title>${escape(p.title)} · #${p.number}</title>
 <style>body{font:15px/1.5 system-ui,sans-serif;max-width:60rem;margin:2rem auto;padding:0 1rem}pre{background:#f4f4f4;padding:1rem;overflow:auto}.tag{border:1px solid #888;border-radius:1rem;padding:0 .5rem}</style>
 <p><a href="/">${full}</a> · local Git server</p>
 <h1>${escape(p.title)} <small>#${p.number}</small></h1>
-<p><span class="tag">Draft</span> wants to merge <code>${escape(p.head)}</code> into <code>${escape(p.base)}</code> at <code>${v.head.sha}</code></p>
+<p><span class="tag">${p.merged ? "Merged" : "Draft"}</span> <code>${escape(p.head)}</code> into <code>${escape(p.base)}</code> at <code>${v.head.sha}</code></p>
 <p>${escape(p.body)}</p><h2>Checks</h2><p>${escape(check)}</p><h2>Changes</h2><pre>${escape(diff)}</pre>
-<p>This server never merges; neither does ShipGro.</p>`;
+${p.merged ? `<p>Merged as <code>${p.merged.commit}</code>.</p>` : `<form method="post" action="/${full}/pull/${p.number}/merge"><button>Merge</button></form>`}
+<p>Only a person merges here; ShipGro never does.</p>`;
 }
 
 createServer(async (req, res) => {
@@ -190,13 +208,22 @@ createServer(async (req, res) => {
     }
     if (path.startsWith(`/${full}.git/`)) return smartHttp(req, res, url);
     if (req.method === "GET" && path === "/") {
-      const rows = await Promise.all(pulls.map(async (p) => `<li><a href="/${full}/pull/${p.number}">#${p.number} ${escape(p.title)}</a> · draft · ${escape(p.check?.conclusion ?? "no check yet")}</li>`));
+      const rows = await Promise.all(pulls.map(async (p) => `<li><a href="/${full}/pull/${p.number}">#${p.number} ${escape(p.title)}</a> · ${p.merged ? "merged" : "draft"} · ${escape(p.check?.conclusion ?? "no check yet")}</li>`));
       return void res.writeHead(200, { "content-type": "text/html" }).end(`<!doctype html><meta charset="utf-8"><title>${full}</title><h1>${full}</h1><p>Pull requests on the demo's local Git server.</p><ul>${rows.join("") || "<li>None yet</li>"}</ul>`);
     }
     const pageMatch = path.match(new RegExp(`^/${full}/pull/(\\d+)$`));
     if (req.method === "GET" && pageMatch) {
       const p = pulls.find((x) => x.number === Number(pageMatch[1]));
       return void (p ? res.writeHead(200, { "content-type": "text/html" }).end(await pullPage(p)) : res.writeHead(404).end());
+    }
+    const mergeMatch = path.match(new RegExp(`^/${full}/pull/(\\d+)/merge$`));
+    if (req.method === "POST" && mergeMatch) {
+      // A browser names the page a form came from; only this server's own page may merge.
+      if (req.headers.origin && req.headers.origin !== page) return void res.writeHead(403).end();
+      const p = pulls.find((x) => x.number === Number(mergeMatch[1]));
+      if (!p) return void res.writeHead(404).end();
+      if (!p.merged && !(await merge(p))) return void res.writeHead(409).end("This pull request conflicts with the default branch.");
+      return void res.writeHead(303, { location: `/${full}/pull/${p.number}` }).end();
     }
     if (req.method === "POST" && path === `/app/installations/${installation}/access_tokens`) {
       if (!appJwt(req.headers.authorization)) return send(res, 401, { message: "A JSON web token could not be decoded" });

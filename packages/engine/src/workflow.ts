@@ -7,7 +7,7 @@ import { Agent, EngineRole } from "../../contracts/src/index.ts";
 const id = z.string().regex(/^[A-Za-z][A-Za-z0-9_-]{0,63}$/).refine((v) => !(v in Object.prototype));
 const prompt = z.string().trim().min(1).max(16000);
 const node = z.discriminatedUnion("kind", [
-  z.strictObject({ id, kind: z.literal("agent"), role: EngineRole, agent: Agent, prompt, access: z.enum(["read", "write"]) }),
+  z.strictObject({ id, kind: z.literal("agent"), role: EngineRole, agent: Agent, prompt, access: z.enum(["read", "write"]), /** Runs on the project with the change taken out again. */ without: z.literal(true).optional() }),
   z.strictObject({ id, kind: z.literal("gate") }),
   z.strictObject({ id, kind: z.literal("end") }),
   z.strictObject({ id, kind: z.literal("fanout"), join: id }),
@@ -15,6 +15,8 @@ const node = z.discriminatedUnion("kind", [
 ]);
 const graphSchema = z.strictObject({
   version: z.literal(1),
+  /** A removal run tests a merged change's removal against a later commit; any other run builds a change. */
+  purpose: z.literal("removal").optional(),
   entry: id,
   nodes: z.array(node).min(1).max(256),
   edges: z
@@ -126,6 +128,12 @@ export const cursorSchema = z.strictObject({
   handoffs: z.record(id, z.uuid()).optional(),
   /** The newest diff a writing step saved: its artifact, which later steps start from. */
   diff: z.strictObject({ artifact: z.uuid(), sha256: z.string().regex(/^[a-f0-9]{64}$/), bytes: z.number().int().positive() }).optional(),
+  /** A removal run: the SHA-256 of the change being taken out. */
+  feature: z.string().optional(),
+  /** A removal run whose diff still has to be merged into base; unset once a diff that fits base is saved. */
+  removal: z.strictObject({ mode: z.enum(["undo", "refit"]), from: z.string().regex(/^[0-9a-f]{40}$/) }).optional(),
+  /** A removal run that found nothing left to take out. */
+  gone: z.boolean().optional(),
 });
 export type Cursor = z.infer<typeof cursorSchema>;
 export const attemptSchema = z.strictObject({

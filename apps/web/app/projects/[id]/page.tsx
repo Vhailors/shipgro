@@ -260,7 +260,7 @@ export default async function Project({
     });
     if (result.ok) revalidatePath(path);
     const refusal = result.ok ? undefined : await result.json().then((r) => r.reason, () => undefined);
-    const reason = refusal === "workflows" ? "ship-workflows" : ({ 412: "ship-unconfigured", 409: "ship-differs", 410: "ship-expired", 422: "ship-no-base", 425: "ship-pending", 502: "ship-failed" } as Record<number, string>)[result.status];
+    const reason = refusal === "workflows" ? "ship-workflows" : refusal === "no-removal" ? "ship-no-removal" : ({ 412: "ship-unconfigured", 409: "ship-differs", 410: "ship-expired", 422: "ship-no-base", 425: "ship-pending", 502: "ship-failed" } as Record<number, string>)[result.status];
     redirect(back + (result.ok ? "" : "&notice=" + (reason ?? result.status)) + "#review");
   }
   const campaigns: Campaign[] = growResponse.ok
@@ -461,6 +461,7 @@ export default async function Project({
     "ship-differs": "Nothing was pushed: this diff's hash differs from the one approved for its change, or from the bytes stored for it.",
     "ship-expired": "The saved diff has expired, so nothing was pushed. Save the work again.",
     "ship-no-base": "This diff was saved without its starting commit, so it cannot ship. Save the work again.",
+    "ship-no-removal": "This change is on loan, so it ships only as a diff whose removal passed the same checks. Run the change through the agent engine, then ship the diff that run saved.",
     "ship-workflows": "Nothing was pushed: this diff changes files under .github/workflows/, which GitHub refuses from a token limited to contents and pull requests. Save the work without those files and ship that diff.",
     "monitor-no-release": "A scheduled check reads the active release. Promote a release in Tend first.",
     "ship-pending": "This change is being shipped now. Refresh in a moment to see its pull request.",
