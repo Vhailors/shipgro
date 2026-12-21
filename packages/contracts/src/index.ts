@@ -222,6 +222,48 @@ export const ShipPull = z.strictObject({
 });
 export type ShipPull = z.infer<typeof ShipPull>;
 
+/** What a scheduled Tend check reads: the active release's preview page, or an npm package's latest version. */
+export const MonitorCheck = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("preview"), template: z.enum(["signup", "maintenance"]) }),
+  z.object({ kind: z.literal("dependency"), name: z.string().regex(/^(@[a-z0-9-]+\/)?[a-z0-9][a-z0-9._-]{0,100}$/), installed: z.string().max(64) }),
+]);
+/** Schedules a check on the project's active release, or cancels one. A number is the interval in seconds. */
+export const MonitorCommand = z.discriminatedUnion("op", [
+  z.strictObject({
+    op: z.literal("schedule"),
+    check: z.discriminatedUnion("kind", [
+      z.strictObject({ kind: z.literal("preview") }),
+      z.strictObject({ kind: z.literal("dependency"), name: MonitorCheck.options[1].shape.name, installed: MonitorCheck.options[1].shape.installed }),
+    ]),
+    every: z.union([z.literal("nightly"), z.number().int().min(60).max(604800)]),
+  }),
+  z.strictObject({ op: z.literal("cancel"), id: Id }),
+]);
+/**
+ * One running monitor as the room reads it. A result is evidence only: preview results carry status and healthy,
+ * dependency results latest and differs, and available false when the check got no answer.
+ */
+export const TendMonitor = z.strictObject({
+  id: Id,
+  release: z.string(),
+  check: MonitorCheck,
+  intervalSeconds: z.number().int(),
+  next: z.iso.datetime(),
+  results: z.array(z.strictObject({
+    at: z.iso.datetime({ offset: true }),
+    result: z.object({
+      kind: z.enum(["preview", "dependency"]),
+      available: z.literal(false).optional(),
+      status: z.number().optional(),
+      healthy: z.boolean().optional(),
+      latest: z.string().optional(),
+      installed: z.string().optional(),
+      differs: z.boolean().optional(),
+    }),
+  })),
+});
+export type TendMonitor = z.infer<typeof TendMonitor>;
+
 /**
  * The coding agents the engine can run in the runner's sandbox, each reaching only its own model host. The scripted
  * agent runs no model, so its sandbox may reach no host at all.
