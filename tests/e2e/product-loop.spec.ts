@@ -1625,7 +1625,7 @@ async function loopStack(t: import('node:test').TestContext, config: Record<stri
   const ok=async(route:string,data?:unknown,actor=owner,id=project)=>{const r=await request(route,data,actor,id);assert.equal(r.status,200,route);return r.json()};
   const hook=async(type:string,entity:object)=>{const raw=JSON.stringify({installation:{id:11},repository:{id:12},[type]:entity});const r=await fetch(base+'/hooks/github',{method:'POST',headers:{'x-github-event':type,'x-github-delivery':uuid(),'x-hub-signature-256':'sha256='+createHmac('sha256',secret).update(raw).digest('hex')},body:raw});assert.equal(r.status,200)};
   const until=async<T>(probe:()=>Promise<T|undefined>)=>{for(let i=0;i<60;i++){const value=await probe();if(value!==undefined)return value;await wait(100)} throw Error('Timed out waiting for worker')};
-  return {db,tenant,project,other,owner,reviewer,operator,foreignOwner,token,privateKey,secret,stub,posts,preview,base,request,ok,start,hook,until};
+  return {db,database,tenant,project,other,owner,reviewer,operator,foreignOwner,token,privateKey,secret,stub,posts,preview,base,request,ok,start,hook,until};
 }
 
 test('front door: a delivered change and published preview lead to one next change', {timeout:30000}, async t => {
@@ -1890,6 +1890,82 @@ test('live release: proof-checked URL, worker probe by commit, Live receipt and 
   assert.equal(served.hosts.length,0);
   assert.equal((await request('tend',{op:'target',url:null},reviewer)).status,403);
   assert.equal((await ok('tend',{op:'target',url:null})).target,undefined);
+});
+
+// OR-2 acceptance (scheduled checks): a check belongs to one project, runs on the active release, records evidence the
+// room shows without acting on it, and stops when cancelled.
+test('tend schedules: a project check on the active release, its result in the room, another tenant kept out, cancel stops it', {timeout:90000}, async t => {
+  const {db,database,tenant,project,reviewer,operator,token,request,ok,start,hook,until,base}=await loopStack(t);
+  const elsewhere=uuid(), theirs=uuid();
+  await db`insert into tenants values(${elsewhere})`;
+  await db`insert into projects(tenant_id,id,name) values(${elsewhere},${theirs},'theirs')`;
+  await db`insert into memberships values(${elsewhere},${theirs},'stranger','owner')`;
+  const stranger=await token('stranger');
+  const theirMonitors=(data?:unknown)=>fetch(`${base}/projects/${elsewhere}/${theirs}/monitors`,{method:data?'POST':'GET',headers:{authorization:'Bearer '+stranger},body:data?JSON.stringify(data):undefined});
+  await ok('tend',{op:'connect',installation:11,repository:12});
+  const sha='b'.repeat(40), now=new Date().toISOString();
+  await hook('pull_request',{number:7,title:'Faster signup',state:'open',updated_at:now,head:{sha}});
+  await hook('check_run',{id:8,name:'checks',app:{id:13},head_sha:sha,status:'completed',conclusion:'success',started_at:now,completed_at:now});
+  const preview={op:'schedule',check:{kind:'preview'},every:60};
+  assert.equal((await request('monitors',preview)).status,409,'a check needs an active release');
+  const promote=async(template:string)=>{const {approval}=await ok('tend',{op:'approve',kind:'promote',template,version:(await ok('tend')).version,change:'pulls/7'});return ok('tend',{op:'execute',id:approval.id})};
+  assert.equal((await promote('signup')).observation.status,200);
+  assert.equal((await request('monitors',{...preview,every:59})).status,400,'60 seconds is the shortest interval');
+  assert.equal((await request('monitors',preview,reviewer)).status,403);
+  const healthy=(await ok('monitors',preview)).id;
+  start('apps/worker/src/jobs.ts');
+  const resultsOf=async(id:string)=>(await ok('monitors')).find((m:{id:string})=>m.id===id)?.results??[];
+  const [first]=await until(async()=>{const r=await resultsOf(healthy);return r.length?r:undefined});
+  assert.deepEqual(first.result,{kind:'preview',status:200,healthy:true});
+  const [listed]=await ok('monitors',undefined,reviewer);
+  assert.deepEqual([listed.release,listed.check,listed.intervalSeconds],[sha,{kind:'preview',template:'signup'},60]);
+  assert.ok(Date.parse(listed.next)-Date.parse(first.at)>=59000,'the next run is an interval after the last');
+
+  // A failing check on the next active release is evidence only: Tend's release decision stays as it was.
+  const incident=await promote('maintenance');
+  assert.equal(incident.incident,true);
+  const failing=(await ok('monitors',preview,operator)).id;
+  const [failed]=await until(async()=>{const r=await resultsOf(failing);return r.length?r:undefined});
+  assert.deepEqual(failed.result,{kind:'preview',status:503,healthy:false});
+  const after=await ok('tend');
+  assert.deepEqual([after.version,after.active,after.good,after.incident,after.approval],[incident.version,incident.active,incident.good,true,undefined],'a failed result promotes, rolls back and deploys nothing');
+
+  const [room]=await roomPages(base,tenant,project,await token('owner'),1);
+  for(const fact of ['Scheduled checks','Preview page (signup) · every 1 min','Preview page (maintenance) · every 1 min','Passed · healthy · HTTP 200','Failed · unhealthy · HTTP 503','A failed check is evidence only','Cancel check','Schedule check'])
+    assert.ok(room.includes(fact),fact);
+  assert.match(room,/HTTP 200 · <time datetime="[^"]+">\d+ s ago<\/time>/i,'each result shows its age');
+
+  // Another tenant's owner can neither read nor cancel this project's checks, and sees none in their own project.
+  assert.equal((await request('monitors',undefined,stranger)).status,404);
+  assert.equal((await request('monitors',{op:'cancel',id:failing},stranger)).status,404);
+  assert.deepEqual(await (await theirMonitors()).json(),[]);
+  assert.equal((await theirMonitors({op:'cancel',id:failing})).status,404);
+  // The command line answers inside the project it names.
+  const cli=async(...args:string[])=>(await promisify(execFile)(process.execPath,['apps/worker/src/jobs.ts','monitor',...args],{env:{...process.env,DATABASE_URL:database}})).stdout.trim();
+  assert.match(await cli('results',tenant,project,sha),/healthy: true/);
+  assert.equal(await cli('results',elsewhere,theirs,sha),'Result(0) []');
+  const theirCheck=await cli('schedule',elsewhere,theirs,JSON.stringify({release:sha,check:{kind:'preview',template:'signup'},intervalSeconds:60}));
+  assert.deepEqual((await (await theirMonitors()).json()).map((m:{id:string})=>m.id),[theirCheck]);
+  assert.ok(!(await ok('monitors')).some((m:{id:string})=>m.id===theirCheck));
+  assert.equal(await cli('cancel',tenant,project,theirCheck),'0','the command line cancels only inside the project it names');
+  assert.equal(await cli('cancel',elsewhere,theirs,theirCheck),'1');
+
+  assert.equal((await request('monitors',{op:'cancel',id:failing},reviewer)).status,403);
+  assert.deepEqual(await ok('monitors',{op:'cancel',id:failing},operator),{id:failing,cancelled:true});
+  assert.equal((await request('monitors',{op:'cancel',id:failing})).status,404,'a cancelled check cancels once');
+  // Both checks fall due again: the running one records a second result, the cancelled one none.
+  await db`update runner_monitors set due=now() where id in (${healthy},${failing})`;
+  await until(async()=>(await resultsOf(healthy)).length===2?true:undefined);
+  assert.deepEqual((await ok('monitors')).map((m:{id:string})=>m.id),[healthy]);
+  const [{n}]=await db`select count(*)::int as n from runner_check_results where monitor=${failing}`;
+  assert.equal(n,1,'cancel stops the check');
+
+  // Nightly runs first at the next 02:00 UTC, then a day apart.
+  const nightly=(await ok('monitors',{...preview,every:'nightly'})).id;
+  const night=(await ok('monitors')).find((m:{id:string})=>m.id===nightly);
+  assert.equal(night.intervalSeconds,86400);
+  assert.match(night.next,/T02:00:00\.000Z$/);
+  assert.ok(Date.parse(night.next)>Date.now() && Date.parse(night.next)-Date.now()<=86400000);
 });
 
 // PR-12: only an answer inside the observation window counts, and live health never becomes the preview rollback target.

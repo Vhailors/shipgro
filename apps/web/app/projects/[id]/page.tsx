@@ -11,7 +11,7 @@ import {
   Stage,
   TerminalOp,
   TerminalView,
-  Role, RunnerRoster, ShipPull } from "@loop/contracts";
+  Role, RunnerRoster, ShipPull, TendMonitor } from "@loop/contracts";
 import { stripVTControlCharacters } from "node:util";
 import { randomUUID } from "node:crypto";
 import { BriefGuidance, ReleaseEvidence } from "./ReleaseEvidence";
@@ -168,12 +168,14 @@ export default async function Project({
     me = String(data.actor);
   const kept = keptReason((await cookies()).get(reasonCookie)?.value);
   const pendingReason = operator && kept?.actor === me && kept.save === pendingDone ? kept.note : "";
-  const [changesResponse, tend, growResponse, shipResponse] = await Promise.all([
+  const [changesResponse, tend, growResponse, shipResponse, monitorsResponse] = await Promise.all([
     gateway(tenant, id, "changes"),
     readTend(tenant, id),
     gateway(tenant, id, "grow"),
     gateway(tenant, id, "ship"),
+    gateway(tenant, id, "monitors"),
   ]);
+  const monitors = monitorsResponse.ok ? TendMonitor.array().parse(await monitorsResponse.json()) : undefined;
   const pulls = new Map((shipResponse.ok ? ShipPull.array().parse(await shipResponse.json()) : []).map((p) => [p.change, p]));
   const changes = changesResponse.ok ? ProjectChange.array().parse(await changesResponse.json()) : [];
   const changesById = new Map(changes.map(change => [change.id, change]));
@@ -232,6 +234,22 @@ export default async function Project({
     const result = await gateway(tenant!, id, "tend", command);
     if (result.ok) revalidatePath(path);
     redirect(back + (result.ok ? "" : "&notice=" + result.status) + "#release");
+  }
+  async function monitorAction(form: FormData) {
+    "use server";
+    const op = form.get("op"),
+      kind = form.get("kind"),
+      every = form.get("every");
+    const command = op === "cancel"
+      ? { op, id: form.get("id") }
+      : {
+          op,
+          check: kind === "dependency" ? { kind, name: form.get("name"), installed: form.get("installed") } : { kind },
+          every: every === "nightly" ? every : Number(every),
+        };
+    const result = await gateway(tenant!, id, "monitors", command);
+    if (result.ok) revalidatePath(path);
+    redirect(back + (result.ok ? "" : "&notice=" + (result.status === 409 ? "monitor-no-release" : result.status)) + "#scheduled-checks");
   }
   async function shipAction(form: FormData) {
     "use server";
@@ -444,6 +462,7 @@ export default async function Project({
     "ship-expired": "The saved diff has expired, so nothing was pushed. Save the work again.",
     "ship-no-base": "This diff was saved without its starting commit, so it cannot ship. Save the work again.",
     "ship-workflows": "Nothing was pushed: this diff changes files under .github/workflows/, which GitHub refuses from a token limited to contents and pull requests. Save the work without those files and ship that diff.",
+    "monitor-no-release": "A scheduled check reads the active release. Promote a release in Tend first.",
     "ship-pending": "This change is being shipped now. Refresh in a moment to see its pull request.",
     "ship-failed": "GitHub did not accept the branch or the pull request. Nothing was merged; Ship it again retries the same branch.",
   };
@@ -865,6 +884,7 @@ export default async function Project({
                     </form>
                   )}
                   {Array.from(new Set(tend.timeline.flatMap(e => e.release ? [e.release] : []))).map(release => <details key={release} id={releaseAnchor(release)}><summary>Release checks · {release}</summary><ul>{tend.timeline.filter(e => e.release === release).map((e,i) => <li key={i}>{e.at} · {e.message}</li>)}</ul></details>)}
+                  <ScheduledChecks monitors={monitors} operator={operator} action={monitorAction} active={tend.active} />
                   <h3 id="incident-timeline" tabIndex={-1}>Incident timeline</h3>
                   <ol>
                     {tend.timeline.map((e, i) => (
@@ -1147,6 +1167,92 @@ function Unavailable({ children }: { children: ReactNode }) {
         <p>{children}</p>
       </div>
     </main>
+  );
+}
+
+function ago(at: string, now: number) {
+  const s = Math.max(0, Math.round((now - Date.parse(at)) / 1000));
+  return s < 120 ? `${s} s ago` : s < 7200 ? `${Math.round(s / 60)} min ago` : s < 172800 ? `${Math.round(s / 3600)} h ago` : `${Math.round(s / 86400)} days ago`;
+}
+function every(seconds: number) {
+  return seconds === 86400 ? "nightly" : seconds % 60 ? `every ${seconds} s` : `every ${seconds / 60} min`;
+}
+function checkName(check: TendMonitor["check"]) {
+  return check.kind === "preview" ? `Preview page (${check.template})` : `Dependency ${check.name} ${check.installed}`;
+}
+function outcome({ result }: TendMonitor["results"][number]) {
+  if (result.available === false) return { failed: true, text: "no answer" };
+  if (result.kind === "preview") return { failed: !result.healthy, text: `${result.healthy ? "healthy" : "unhealthy"} · HTTP ${result.status}` };
+  return { failed: !!result.differs, text: result.differs ? `latest ${result.latest}, installed ${result.installed}` : `up to date · ${result.latest}` };
+}
+/**
+ * Tend's scheduled checks on the active release, each with its next run and its last five results. A failed result
+ * is shown as evidence; nothing in the room acts on it.
+ */
+function ScheduledChecks({ monitors, operator, action, active }: { monitors?: TendMonitor[]; operator: boolean; action: (form: FormData) => Promise<void>; active?: Tend["active"] }) {
+  const now = Date.now();
+  return (
+    <section id="scheduled-checks" tabIndex={-1} aria-labelledby="scheduled-checks-title">
+      <h3 id="scheduled-checks-title">Scheduled checks</h3>
+      {monitors === undefined ? <p>Scheduled checks are unavailable.</p> : !monitors.length && <p>No scheduled checks.</p>}
+      {monitors?.map((m) => (
+        <article key={m.id} className="monitor">
+          <h4>{`${checkName(m.check)} · ${every(m.intervalSeconds)}`}</h4>
+          <p>
+            <small>{`Release ${m.release.slice(0, 12)} · next run `}<time dateTime={m.next}>{m.next}</time></small>
+          </p>
+          {m.results.length ? (
+            <ol aria-label="Last results, newest first">
+              {m.results.map((r) => {
+                const o = outcome(r);
+                return (
+                  <li key={r.at} data-failed={o.failed || undefined}>
+                    {`${o.failed ? "Failed" : "Passed"} · ${o.text} · `}<time dateTime={r.at}>{ago(r.at, now)}</time>
+                  </li>
+                );
+              })}
+            </ol>
+          ) : <p>No result yet.</p>}
+          {m.results.some((r) => outcome(r).failed) && (
+            <p><small>A failed check is evidence only: Tend promotes, rolls back and deploys nothing on its own.</small></p>
+          )}
+          {operator && (
+            <form action={action}>
+              <input type="hidden" name="id" value={m.id} />
+              <button name="op" value="cancel">Cancel check</button>
+            </form>
+          )}
+        </article>
+      ))}
+      {operator && monitors !== undefined && active && (
+        <form action={action}>
+          <fieldset>
+            <legend>Schedule a check on {active.change} at {active.sha.slice(0, 12)}</legend>
+            <label>
+              Check{" "}
+              <select name="kind">
+                <option value="preview">Preview page</option>
+                <option value="dependency">Dependency</option>
+              </select>
+            </label>
+            <label>
+              Package (dependency only) <input name="name" placeholder="next" />
+            </label>
+            <label>
+              Installed version (dependency only) <input name="installed" placeholder="16.1.0" />
+            </label>
+            <label>
+              Runs{" "}
+              <select name="every">
+                <option value="300">Every 5 minutes</option>
+                <option value="nightly">Nightly, 02:00 UTC</option>
+              </select>
+            </label>
+            <button name="op" value="schedule">Schedule check</button>
+          </fieldset>
+        </form>
+      )}
+    </section>
   );
 }
 

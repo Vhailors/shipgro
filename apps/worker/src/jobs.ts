@@ -1,5 +1,5 @@
 import postgres from "postgres";
-import { Event } from "@loop/contracts";
+import { Event, Id } from "@loop/contracts";
 import { setTimeout as delay } from "node:timers/promises";
 import { createServer } from "node:http";
 import {
@@ -11,6 +11,7 @@ import {
   type Template,
 } from "../../../packages/tend/src/decisions.ts";
 import { liveNet, probeLive, type LiveNet } from "../../../packages/tend/src/live.ts";
+import { cancelMonitor, monitorPlan, monitorSchema, releaseResults, scheduleMonitor } from "../../../packages/tend/src/monitors.ts";
 import {
   growSchema,
   mastodon,
@@ -40,15 +41,17 @@ if (import.meta.main && process.argv[2] === 'status') {
   } finally {await sql.end();} process.exit(0);
 }
 
-const monitorPlan = z.object({release:z.string().regex(/^[a-f0-9]{40}$/), check:z.discriminatedUnion('kind',[z.object({kind:z.literal('preview'), template:z.enum(['signup','maintenance'])}),z.object({kind:z.literal('dependency'),name:z.string().regex(/^(@[a-z0-9-]+\/)?[a-z0-9][a-z0-9._-]{0,100}$/),installed:z.string().max(64)})]), priority:z.number().int().min(0).max(10).default(0),cpu:z.number().int().min(1).max(32).default(1),ramMiB:z.number().int().min(32).max(65536).default(64),gpu:z.string().max(64).default(''),intervalSeconds:z.number().int().min(60).max(604800).default(3600)});
+// The command line names the project a monitor belongs to: schedule, cancel and results act only inside it.
 export async function machineMonitor(db:postgres.Sql, args:string[]) {
-  await db`create table if not exists runner_monitors(id uuid primary key,plan jsonb not null,due timestamptz not null default now(),cancelled boolean not null default false,machine text,lease uuid,expires timestamptz)`;
-  await db`create table if not exists runner_check_results(id uuid primary key,monitor uuid references runner_monitors,release text not null,at timestamptz not null default now(),result jsonb not null)`;
-  const [op,arg]=args;
-  if(op==='schedule'){const plan=monitorPlan.parse(JSON.parse(arg));const id=randomUUID();await db`insert into runner_monitors(id,plan) values(${id},${db.json(plan)})`;return id;}
-  if(op==='cancel'){const id=z.string().uuid().parse(arg);return (await db`update runner_monitors set cancelled=true,lease=null,expires=null where id=${id} and not cancelled`).count;}
-  if(op==='results'){const release=monitorPlan.shape.release.parse(arg);return db`select at,result from runner_check_results where release=${release} order by at desc limit 100`;}
-  if(op!=='work')throw Error('Use schedule, cancel, results or work');
+  await monitorSchema(db);
+  const [op,...rest]=args;
+  if(op!=='work'){
+    const [tenant,project,arg]=rest, scope={tenant:Id.parse(tenant),project:Id.parse(project)};
+    if(op==='schedule')return scheduleMonitor(db,scope,monitorPlan.parse(JSON.parse(arg!)));
+    if(op==='cancel')return cancelMonitor(db,scope,Id.parse(arg));
+    if(op==='results')return releaseResults(db,scope,monitorPlan.shape.release.parse(arg));
+    throw Error('Use schedule, cancel or results with a tenant and project, or work');
+  }
   const machine=hostname(), caps=z.coerce.number().int().min(1).max(64).parse(process.env.RUNNER_MAX_SESSIONS??1), gpu=process.env.RUNNER_GPU_LABEL??'';
   for(;;){
     const job=await db.begin(async sql=>{
@@ -60,11 +63,11 @@ export async function machineMonitor(db:postgres.Sql, args:string[]) {
     if(!job){await delay(1000);continue;}
     const plan=monitorPlan.parse(job.plan),check=plan.check;
     let result:Record<string,string|number|boolean>;
-    try {const response=await fetch(check.kind==='preview'?'http://127.0.0.1:8137/preview/'+digest(check.template):'https://registry.npmjs.org/'+encodeURIComponent(check.name)+'/latest',{redirect:'error',signal:AbortSignal.timeout(5000)});
+    try {const response=await fetch(check.kind==='preview'?(process.env.TEND_PREVIEW_ORIGIN??'http://127.0.0.1:8137')+'/preview/'+digest(check.template):'https://registry.npmjs.org/'+encodeURIComponent(check.name)+'/latest',{redirect:'error',signal:AbortSignal.timeout(5000)});
       if(check.kind==='preview')result={kind:check.kind,status:response.status,healthy:response.ok && (await response.text())===templates[check.template]};
       else {if(!response.ok)throw Error();const v=z.object({name:z.literal(check.name),version:z.string().max(64)}).parse(await response.json());result={kind:check.kind,name:v.name,installed:check.installed,latest:v.version,differs:v.version!==check.installed};}
     }catch{result={kind:check.kind,available:false};}
-    await db.begin(async sql=>{const [claimed]=await sql`update runner_monitors set lease=null,expires=null,due=now()+${plan.intervalSeconds}*interval '1 second' where id=${job.id} and lease=${job.lease} and expires>now() and not cancelled returning id`;if(claimed)await sql`insert into runner_check_results(id,monitor,release,result) values(${job.lease},${job.id},${plan.release},${sql.json(result)})`;});
+    await db.begin(async sql=>{const [claimed]=await sql`update runner_monitors set lease=null,expires=null,due=now()+${plan.intervalSeconds}*interval '1 second' where id=${job.id} and lease=${job.lease} and expires>now() and not cancelled returning id`;if(claimed)await sql`insert into runner_check_results(id,tenant_id,project_id,monitor,release,result) values(${job.lease},${job.tenant_id},${job.project_id},${job.id},${plan.release},${sql.json(result)})`;});
   }
 }
 if(import.meta.main && process.argv[2]==='monitor'){const db=postgres(process.env.DATABASE_URL!);try{console.log(await machineMonitor(db,process.argv.slice(3)));}finally{await db.end();}process.exit(0);}
@@ -272,9 +275,21 @@ export async function complete(db: postgres.Sql, job: Job) {
     ).count === 1
   );
 }
+// Scheduled Tend checks run beside the job loop, so the worker the stack already starts records their results.
+async function monitorWorker(db: postgres.Sql) {
+  for (;;) {
+    try {
+      await machineMonitor(db, ["work"]);
+    } catch (error) {
+      captureException(error);
+    }
+    await delay(1000);
+  }
+}
 if (import.meta.main) {
   const db = postgres(process.env.DATABASE_URL!);
   void liveObserver(db);
+  void monitorWorker(db);
   for (;;) {
     const job = await claim(db);
     if (!job) {
