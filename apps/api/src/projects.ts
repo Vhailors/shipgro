@@ -54,6 +54,8 @@ import {
   observe,
   audit,
   setTarget,
+  incidentBrief,
+  recordProposal,
   type Tend,
   type Release,
 } from "../../../packages/tend/src/decisions.ts";
@@ -1032,8 +1034,11 @@ function projectEngine(tenant: string, project: string) {
       return Buffer.from(await obj.Body!.transformToByteArray());
     },
     async title(change) {
-      const [row] = await db`select title from changes where tenant_id=${tenant} and project_id=${project} and id=${change}`;
-      return row?.title ?? "an unknown change";
+      // A change proposed from an incident carries Tend's evidence brief to the planner beside its title.
+      const [row] = await db`select c.title,t.body->>'brief' as brief from changes c
+        join timeline t on (t.tenant_id,t.project_id,t.subject_id)=(c.tenant_id,c.project_id,c.id)
+        where c.tenant_id=${tenant} and c.project_id=${project} and c.id=${change}`;
+      return row ? (row.brief ? `${row.title}\n${row.brief}` : row.title) : "an unknown change";
     },
     // ENGINE_STEP_MS exists only for the end-to-end test, which waits for steps that never answer.
     stepMs: env.ENGINE_STEP_MS ? Number(env.ENGINE_STEP_MS) : undefined,
@@ -1667,14 +1672,33 @@ async function handle(req: IncomingMessage, res: ServerResponse, door = false) {
       const role = await membership(db);
       if (role !== "owner" && role !== "operator") deny(403);
       const command = Command.parse(await body(req));
-      if (command.origin) await growReady();
+      const origin = command.origin;
+      if (origin && "proposal" in origin) await growReady();
+      if (origin && "incident" in origin) await tendSchema();
       const event = await db.begin(async (sql) => {
         const role = await membership(sql);
         if (!["owner", "operator"].includes(role)) deny(403);
         const [p] =
           await sql`select change_limit from projects where tenant_id=${tenant} and id=${project} for update`;
-        if (command.origin) {
-          const { proposal } = command.origin;
+        let stored: Record<string, unknown> = command,
+          incident: Tend | undefined;
+        if (origin && "incident" in origin) {
+          if (command.id !== origin.incident) deny(400);
+          // As with a proposal, the project lock makes one incident start one change whoever presses Propose a fix,
+          // and a replay answers with that change even after the incident has closed.
+          const [started] = await sql`select event from timeline where tenant_id=${tenant}
+            and project_id=${project} and command_id=${command.id} and body#>>'{origin,incident}'=${origin.incident}`;
+          if (started) return Event.parse(started.event);
+          const [row] =
+            await sql`select snapshot from tend_projects where tenant=${tenant} and project=${project} for update`;
+          const s = row?.snapshot as Tend | undefined;
+          if (!s?.incident || s.incidentId !== origin.incident || s.active?.digest !== origin.digest || s.active.sha !== origin.sha)
+            throw new Failure(409);
+          stored = { ...command, brief: incidentBrief(s) };
+          incident = s;
+        }
+        if (origin && "proposal" in origin) {
+          const { proposal } = origin;
           const [source] = await sql`select 1 from grow_campaigns
             where tenant=${tenant} and project=${project} and data#>>'{proposal,id}'=${proposal}`;
           if (!source) deny(404);
@@ -1705,8 +1729,12 @@ async function handle(req: IncomingMessage, res: ServerResponse, door = false) {
           type: "change.created",
         });
         await sql`insert into changes values (${tenant},${project},${event.subjectId},${command.title})`;
-        await sql`insert into timeline values (${tenant},${project},${seq},${event.subjectId},${event.id},${command.id},${actor},${sql.json(command)},${sql.json(event)})`;
+        await sql`insert into timeline values (${tenant},${project},${seq},${event.subjectId},${event.id},${command.id},${actor},${sql.json(JSON.parse(JSON.stringify(stored)))},${sql.json(event)})`;
         await sql`insert into jobs(id) values (${event.id})`;
+        if (incident) {
+          recordProposal(incident, actor, event.subjectId, command.title);
+          await sql`update tend_projects set snapshot=${sql.json(JSON.parse(JSON.stringify(incident)))} where tenant=${tenant} and project=${project}`;
+        }
         return event;
       });
       return json(res, event);
@@ -1748,12 +1776,12 @@ async function handle(req: IncomingMessage, res: ServerResponse, door = false) {
     }
     if (route === "changes" && tail.length <= 1) {
       const change = tail.length ? Id.parse(tail[0]) : null;
-      const changes = await db`select c.id,c.title,(r.event_id is not null) as delivered,t.body->'origin' as origin
+      const changes = await db`select c.id,c.title,(r.event_id is not null) as delivered,t.body->'origin' as origin,t.body->>'brief' as brief
         from changes c join timeline t on (t.tenant_id,t.project_id,t.subject_id)=(c.tenant_id,c.project_id,c.id)
         left join receipts r on r.event_id=t.id
         where c.tenant_id=${tenant} and c.project_id=${project} ${change ? db`and c.id=${change}` : db``}
         order by t.seq desc`;
-      const summaries = changes.map(({ id, title, delivered, origin }) => ({ id, title, delivered, origin: origin ?? undefined }));
+      const summaries = changes.map(({ id, title, delivered, origin, brief }) => ({ id, title, delivered, origin: origin ?? undefined, brief: brief ?? undefined }));
       if (change && !summaries.length) deny(404);
       return json(res, change ? summaries[0] : summaries);
     }

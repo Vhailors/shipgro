@@ -11,7 +11,7 @@ export type Observation={status:number;digest:string;at:string;environment?:'liv
 export type Probe={status:number;sha:string|null;error?:string;at:string};
 export type Recommendation={action:Action;alternatives:string[];evidence:string[]};
 type Approval={id:string;version:number;expires:number;actor:string;action:Action};
-export type Tend={version:number;sources:Source[];active?:Release;good?:Release;observation?:Observation;incident:boolean;acknowledged:boolean;approval?:Approval;target?:{url:string;at:string};observing?:{id:string;url:string;until:string;last?:Probe};timeline:{at:string;actor:string;message:string;release?:string}[]};
+export type Tend={version:number;sources:Source[];active?:Release;good?:Release;observation?:Observation;incident:boolean;incidentId?:string;acknowledged:boolean;approval?:Approval;target?:{url:string;at:string};observing?:{id:string;url:string;until:string;last?:Probe};timeline:{at:string;actor:string;message:string;release?:string}[]};
 export function initial():Tend{return {version:0,sources:[],incident:false,acknowledged:false,timeline:[]};}
 export function audit(s:Tend,actor:string,message:string){s.version++; delete s.approval;s.timeline.push({at:new Date().toISOString(),actor,message});}
 export function observe(s:Tend,source:Source){s.sources=s.sources.filter(x=>x.key!==source.key);s.sources.push(source);audit(s,'github',`${source.kind}: ${source.key} ${source.sha??source.title}`);}
@@ -40,13 +40,13 @@ export async function execute(s:Tend,id:string,actor:string,probe:(r:Release)=>P
  if(target!==undefined){
   if(target!==s.target?.url)throw Error('approval stale');
   // Tend never deploys and never probes a live URL inside the request: the worker observes it until the window ends.
-  s.active=release;delete s.observation;s.incident=false;s.acknowledged=false;
+  s.active=release;delete s.observation;s.incident=false;s.acknowledged=false;opened(s);
   s.observing={id:randomUUID(),url:target,until:new Date(Date.now()+windowMs).toISOString()};
   audit(s,actor,`${kind} ${release.change} ${release.sha} ${release.digest}: observing ${target} for X-Release-Sha`);s.timeline[s.timeline.length-1].release=release.digest+' / '+release.sha;
   return;
  }
  delete s.observing;
- const status=await probe(release).catch(()=>503);s.active=release;s.observation={status,digest:release.digest,at:new Date().toISOString()};s.incident=status!==200;s.acknowledged=false;
+ const status=await probe(release).catch(()=>503);s.active=release;s.observation={status,digest:release.digest,at:new Date().toISOString()};s.incident=status!==200;s.acknowledged=false;opened(s);
  if(!s.incident)s.good=release;audit(s,actor,`${kind} ${release.change} ${release.sha} ${release.digest}: HTTP ${status}${s.incident?' incident opened':' healthy'}`);s.timeline[s.timeline.length-1].release=release.digest+' / '+release.sha;
 }
 
@@ -72,6 +72,29 @@ export function expireObservation(s:Tend,id:string,at:string){
 // preview, and rollback returns to good, the last release that was healthy on the preview.
 function settle(s:Tend,o:NonNullable<Tend['observing']>,p:Probe,healthy:boolean){
  const release=s.active!;
- delete s.observing;s.observation={status:p.status,digest:release.digest,at:p.at,environment:'live',sha:p.sha,url:o.url};s.incident=!healthy;s.acknowledged=false;
+ delete s.observing;s.observation={status:p.status,digest:release.digest,at:p.at,environment:'live',sha:p.sha,url:o.url};s.incident=!healthy;s.acknowledged=false;opened(s);
  audit(s,'tend',`live ${o.url}: ${p.status?'HTTP '+p.status:'no answer'}${p.error?' ('+p.error+')':''}, X-Release-Sha ${p.sha??'missing'}${healthy?' healthy':' incident opened'}`);s.timeline[s.timeline.length-1].release=release.digest+' / '+release.sha;
+}
+// Each opened incident gets its own id, which a fix proposal names so that pressing it again finds the same change;
+// acknowledging keeps the id, and a release that is healthy or under observation again clears it.
+function opened(s:Tend){if(s.incident)s.incidentId=randomUUID();else delete s.incidentId;}
+// The evidence a fix proposal carries into Build: what Tend last observed for the active release, the failing check
+// runs on its commit, and the probe text that opened the incident.
+export function incidentBrief(s:Tend){
+ const r=s.active,o=s.observation;
+ if(!s.incident || !s.incidentId || !r || !o)throw Error('no incident');
+ const release=r.digest+' / '+r.sha;
+ const failing=s.sources.filter(x=>x.kind==='gate' && x.sha===r.sha && !x.passed).map(x=>`${x.key} ${x.title}`);
+ const probe=s.timeline.findLast(e=>e.release===release && e.message.includes('incident opened'));
+ return [
+  `Tend incident ${s.incidentId} on release ${r.change} ${release}.`,
+  `Last observation: ${o.environment==='live'?'live '+o.url:'local preview'} at ${o.at}, status ${o.status?'HTTP '+o.status:'no answer'}, X-Release-Sha ${o.environment==='live'?o.sha??'missing':'not read on the local preview'}, approved commit ${r.sha}.`,
+  `Failing check runs: ${failing.length?failing.join('; '):'none on this commit'}.`,
+  `Probe: ${probe?.message??'no probe text recorded'}`,
+ ].join('\n');
+}
+// Records a fix proposal on the incident timeline. It changes no release decision, so it keeps the version a pending
+// approval or acknowledgement names.
+export function recordProposal(s:Tend,actor:string,change:string,title:string){
+ s.timeline.push({at:new Date().toISOString(),actor,message:`Fix proposed for incident ${s.incidentId}: change ${change} "${title}"`});
 }

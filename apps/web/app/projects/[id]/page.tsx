@@ -178,20 +178,26 @@ export default async function Project({
   const changes = changesResponse.ok ? ProjectChange.array().parse(await changesResponse.json()) : [];
   const changesById = new Map(changes.map(change => [change.id, change]));
   const nextByProposal = new Map<string, ProjectChange>();
+  const fixByIncident = new Map<string, ProjectChange>();
   for (const change of changes) {
-    if (change.origin) nextByProposal.set(change.origin.proposal, change);
+    if (change.origin && "proposal" in change.origin) nextByProposal.set(change.origin.proposal, change);
+    if (change.origin && "incident" in change.origin) fixByIncident.set(change.origin.incident, change);
   }
+  const proposedFix = tend?.incident && tend.incidentId ? fixByIncident.get(tend.incidentId) : undefined;
   const commandId = randomUUID();
   async function createChange(form: FormData) {
     "use server";
-    const proposal = form.get("proposal");
+    const proposal = form.get("proposal"),
+      incident = form.get("incident");
     const command = Command.safeParse({
       type: "change.create",
-      id: proposal ?? commandId,
+      id: proposal ?? incident ?? commandId,
       title: form.get("title"),
-      origin: proposal === null ? undefined : { proposal },
+      origin: proposal !== null ? { proposal }
+        : incident !== null ? { incident, digest: form.get("digest"), sha: form.get("sha") }
+        : undefined,
     });
-    const target = Id.safeParse(proposal).success ? `#${proposal}` : "#changes";
+    const target = Id.safeParse(proposal).success ? `#${proposal}` : incident !== null ? "#release" : "#changes";
     if (!command.success) redirect(back + "&notice=invalid" + target);
     const result = await gateway(tenant!, id, "commands", command.data);
     if (result.ok) revalidatePath(path);
@@ -494,7 +500,10 @@ export default async function Project({
                   {changes.map(change => <li key={change.id} id={'change-' + change.id} data-selected={change.id === room.change ? "" : undefined}>
                     {change.title}{!change.delivered && ' · Awaiting delivery'}
                     {pulls.get(change.id)?.url && <> · <a href={pulls.get(change.id)!.url!}>Pull request #{pulls.get(change.id)!.number}</a> · {pulls.get(change.id)!.state}</>}
-                    {change.origin && <> · <a href={'#' + change.origin.proposal}>Source proposal</a></>}
+                    {change.origin && ("proposal" in change.origin
+                      ? <> · <a href={'#' + change.origin.proposal}>Source proposal</a></>
+                      : <> · <a href="#incident-timeline">Source incident</a> on {change.origin.sha}</>)}
+                    {change.brief && <details><summary>Incident evidence</summary><pre>{change.brief}</pre></details>}
                   </li>)}
                 </ul> : <p>No changes yet.</p>}
               </>}
@@ -795,6 +804,24 @@ export default async function Project({
                           </button>
                         )}
                       </form>
+                      {tend.incident && tend.incidentId && tend.active && (proposedFix ? (
+                        <p>
+                          Fix proposed: <a href={"#change-" + proposedFix.id}>{proposedFix.title}</a>. Start its engine
+                          run and press Ship it in Build; Tend runs and deploys nothing.
+                        </p>
+                      ) : (
+                        <form action={createChange}>
+                          <input type="hidden" name="incident" value={tend.incidentId} />
+                          <input type="hidden" name="digest" value={tend.active.digest} />
+                          <input type="hidden" name="sha" value={tend.active.sha} />
+                          <label>
+                            Fix title{" "}
+                            <input name="title" required maxLength={200}
+                              defaultValue={`Fix incident on ${tend.active.change} at ${tend.active.sha.slice(0, 12)}`} />
+                          </label>
+                          <button>Propose a fix</button>
+                        </form>
+                      ))}
                       {tend.approval && (
                         <form key={tend.approval.id} action={releaseAction}>
                           <input type="hidden" name="id" value={tend.approval.id} />
