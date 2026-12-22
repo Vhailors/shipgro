@@ -5,6 +5,7 @@ import { createServer } from "node:http";
 import {
   digest,
   expireObservation,
+  liveChange,
   recordProbe,
   templates,
   type Tend,
@@ -18,6 +19,7 @@ import {
   save,
   type Campaign,
   type PublishingDestination, DestinationFailure } from "../../../packages/grow/src/campaigns.ts";
+import { expirePlaces, openPlaces, placeSchema } from "../../../packages/grow/src/places.ts";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { mkdtemp, writeFile, readFile } from "node:fs/promises";
@@ -224,16 +226,24 @@ export async function observeLive(db: postgres.Sql, net: LiveNet) {
     await db.begin(async (sql) => {
       const [current] = await sql`select snapshot from tend_projects where tenant=${row.tenant} and project=${row.project} for update`;
       const s = current?.snapshot as Tend | undefined;
-      if (s && (result ? recordProbe(s, row.id, result) : expireObservation(s, row.id, at)))
+      if (s && (result ? recordProbe(s, row.id, result) : expireObservation(s, row.id, at))) {
         await sql`update tend_projects set snapshot=${sql.json(JSON.parse(JSON.stringify(s)))} where tenant=${row.tenant} and project=${row.project}`;
+        // The people a step stopped get back in with the observation that shows its fix live, never before it.
+        const change = liveChange(s);
+        if (change) await openPlaces(sql, { tenant: row.tenant, project: row.project }, change, s.observation!.at);
+      }
     });
   }
   return due.length;
 }
 async function liveObserver(db: postgres.Sql) {
   const net = liveNet(process.env);
+  let ready = false;
   for (;;) {
     try {
+      if (!ready) await placeSchema(db);
+      ready = true;
+      await expirePlaces(db);
       await observeLive(db, net);
     } catch (error) {
       captureException(error);

@@ -31,6 +31,7 @@ Raw transcripts, prompts, credentials, backups and private session files do not 
 | Room agent egress and saved diffs | Implemented with a stand-in CLI and a loopback model-host stand-in; a live Codex run needs a model credential | PR-11, ADR 0001, egress proxy and diff export in the runner, end-to-end room steps |
 | Live release observation | Implemented against a stand-in DNS resolver and loopback site; no real public domain observed yet | PR-12, ADR 0003 and 0005, live probe in Tend, end-to-end live steps |
 | Removal of a change on loan | Implemented; the demo that shows it has not been run yet; no due-date reminder, measurement or return | PR-16, ADR 0009, `npm run demo` |
+| Held places | Implemented for one step of a site: hold, private link, open on the live fix, let go; not yet run end to end; no held counts, no script for other sites | PR-17, ADR 0010, `npm run demo` |
 | Licence choice | Recorded, not applied | ADR 0006 |
 | Vision, PRD, ADRs and checkpoint | Implemented | `VISION.md`, `docs/PRD.md`, `docs/adr/`, this file |
 | Session-sourced product requirements | Recorded as open; partly implemented | `docs/PRD.md` OR-1 to OR-7, each citing the founding session |

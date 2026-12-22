@@ -75,6 +75,12 @@ function settle(s:Tend,o:NonNullable<Tend['observing']>,p:Probe,healthy:boolean)
  delete s.observing;s.observation={status:p.status,digest:release.digest,at:p.at,environment:'live',sha:p.sha,url:o.url};s.incident=!healthy;s.acknowledged=false;opened(s);
  audit(s,'tend',`live ${o.url}: ${p.status?'HTTP '+p.status:'no answer'}${p.error?' ('+p.error+')':''}, X-Release-Sha ${p.sha??'missing'}${healthy?' healthy':' incident opened'}`);s.timeline[s.timeline.length-1].release=release.digest+' / '+release.sha;
 }
+// The project change Tend has confirmed on the owner's live URL, by its commit. A preview observation never counts,
+// because visitors do not use the preview.
+export function liveChange(s:Tend){
+ const r=s.active,o=s.observation;
+ return r && o?.environment==='live' && o.status===200 && o.sha===r.sha && !s.incident && !s.observing?r.projectChange:undefined;
+}
 // Each opened incident gets its own id, which a fix proposal names so that pressing it again finds the same change;
 // acknowledging keeps the id, and a release that is healthy or under observation again clears it.
 function opened(s:Tend){if(s.incident)s.incidentId=randomUUID();else delete s.incidentId;}

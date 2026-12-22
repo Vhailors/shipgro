@@ -1,6 +1,6 @@
 # The demo's additions to compose.yaml, used only by `npm run demo` (apps/demo/src/demo.ts), which writes everything
 # under DEMO_HOME (.runtime/demo) and passes these settings. It adds the local Git server, gives the API Git and the
-# demo App's key for Ship it, and points Ship it, Tend and Grow at that server instead of GitHub and the web.
+# demo App's key for Ship it, and points Ship it, Tend and Grow at that server instead of GitHub, DNS and the web.
 services:
   api:
     image: shipgro-runner:local
@@ -16,7 +16,17 @@ services:
       SHIP_GITHUB_API_STUB: http://127.0.0.1:8137
       SHIP_GITHUB_GIT_STUB: http://127.0.0.1:8137
       TEND_PREVIEW_ORIGIN: http://127.0.0.1:8137
+      TEND_DNS_SERVER: 127.0.0.1:5300
+      TEND_LIVE_STUB_ORIGIN: http://127.0.0.1:8137
       GROW_LOCAL_STUB_ORIGIN: http://127.0.0.1:8137
+  # The worker sees the demo site live, so it needs the API's network, where the site and its DNS stand-in listen.
+  worker:
+    depends_on:
+      api: {condition: service_started}
+    network_mode: service:api
+    environment:
+      TEND_DNS_SERVER: 127.0.0.1:5300
+      TEND_LIVE_STUB_ORIGIN: http://127.0.0.1:8137
   forge:
     image: shipgro-runner:local
     pull_policy: build
@@ -34,6 +44,9 @@ services:
     environment:
       FORGE_ROOT: /forge
       FORGE_PAGE_ORIGIN: http://localhost:18083
+      FORGE_SITE_DOMAIN: demo-site.test
+      TEND_TENANT:
+      TEND_PROJECT:
       SHIP_APP_ID: ${DEMO_APP_ID:-}
       TEND_INSTALLATION_ID:
       TEND_REPOSITORY_ID:

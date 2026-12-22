@@ -2,7 +2,7 @@
 # ShipGro's scripted demo agent. It stands in for a coding agent in each engine role, runs no model and opens no
 # connection, so a first run needs no account. The runner runs it in the same sandbox as Codex or Claude Code: the
 # prompt arrives on standard input, the working directory is the change's copy of the repository, and everything it
-# prints is its reply. It knows the demo's four changes by title. Its first build of the page description leaves it
+# prints is its reply. It knows the demo's five changes by title. Its first build of the page description leaves it
 # empty, so the tester fails once and the builder repairs it from the tester's verdict, as a real agent would.
 set -eu
 if [ "${1:-}" = "--version" ]; then
@@ -22,6 +22,7 @@ case "$change" in
   "Fit the signup page to phones") plan="Add a viewport tag to the head of index.html, right after its charset." added='<meta name="viewport"' ;;
   "Say when the account is ready") plan="Add a line under the signup form of index.html that says when the account is ready." added='Your account is ready' ;;
   "Mention the free plan in search results") plan="Name the free plan in the description of index.html." added='free Acme account' ;;
+  "Take all six digits of the code") plan="Let the code field of index.html take six digits; it stops at five." added='maxlength="6"' ;;
   *) plan="Add a meta description to the head of index.html, right after its title." added='<meta name="description"' ;;
 esac
 save() { cat > index.html.new && mv index.html.new index.html; }
@@ -41,9 +42,11 @@ case "$role" in
         "Fit the signup page to phones")
           awk '{ print } /<meta charset=/ { print "    <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">" }' index.html | save ;;
         "Say when the account is ready")
-          awk '{ print } /<\/form>/ { print "    <p>Your account is ready as soon as you confirm your email address.</p>" }' index.html | save ;;
+          awk '{ print } /<\/form>/ && !said { said = 1; print "    <p>Your account is ready as soon as you confirm your email address.</p>" }' index.html | save ;;
         "Mention the free plan in search results")
           sed 's|content="Create an Acme account|content="Create a free Acme account|' index.html | save ;;
+        "Take all six digits of the code")
+          sed 's|maxlength="5"|maxlength="6"|' index.html | save ;;
         *)
           if printf '%s\n' "$prompt" | grep -q '^Repair [0-9]* of [0-9]*'; then
             sed "s|<meta name=\"description\" content=\"\">|<meta name=\"description\" content=\"$description\">|" index.html | save

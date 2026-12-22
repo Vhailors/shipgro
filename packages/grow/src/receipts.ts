@@ -60,7 +60,7 @@ export function receiptView(c: Campaign): ShipReceipt {
   });
 }
 
-const escape = (s: string) =>
+export const escape = (s: string) =>
   s.replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[ch]!);
 
 export type Footer = { name: string; source: string | null };
