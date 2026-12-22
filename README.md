@@ -11,7 +11,7 @@ git clone <this repository> shipgro && cd shipgro
 npm run demo
 ```
 
-`npm run demo` starts the whole stack with a paired runner, then takes one change of a small demo site through every stage, merges three more on top of it, lets a stopped visitor back in, and prints what each step did:
+`npm run demo` starts the whole stack with a paired runner, then takes one change of a small demo site through every stage, merges three more on top of it, lets a stopped visitor back in, recalls the faulty commit from installed copies, and prints what each step did:
 
 1. **Build.** A scripted agent plays planner, builder, reviewer and tester, each step in its own sandbox. Its first build leaves the page's description empty, so the tester fails and the run sends the work back to the builder as Repair 1 of 2; after the repair both checks pass. The change is on loan, so the tester also passes the page with the change taken out again before the run waits at its approval gate. It runs no model and its sandbox may reach no host, which each step's containment receipt shows.
 2. **Ship it.** The approved diff becomes a draft pull request on a local Git server that answers the part of GitHub's API that Ship it uses.
@@ -19,6 +19,7 @@ npm run demo
 4. **Grow.** Grow audits the released page and drafts a campaign brief that cites the audit.
 5. **Return date.** The demo merges the pull request, then three later changes, each built and shipped the same way. After every merge the engine tests by itself that the first change can still be taken out. The third later change rewords the line the first one added, so the builder reworks the removal. The demo then prints the diff that would return the change.
 6. **Held place.** The site's code field takes only five digits of a six-digit code, so its last step stops everyone. A visitor holds their place there and gets a private link. The fix is built, shipped and deployed, and once Tend sees its commit live the same link opens the step. To be that visitor yourself, open http://127.0.0.1:18083/site when the demo says so and press **Hold my place** after the page stops you.
+7. **Commit recall.** Three copies of the site are installed under `.runtime/demo/installations`, each with its receipt. Two run the commit with the faulty code field and one already runs the fix. The owner recalls that commit: only the two are asked, the demo updates them as their owner would, and both report the new commit.
 
 It ends with the project room's link, `http://localhost:18081/projects/dddddddd-dddd-4ddd-addd-dddddddddddd?tenant=aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa`. Sign in first at http://localhost:18080/login as `preview` / `local-preview-only`. The pull request's page is at http://localhost:18083. Run `npm run demo` again for another change; `npm run demo -- stop` stops the stack and keeps its data.
 
@@ -71,6 +72,18 @@ A visitor whom a fault on your site stops can hold their place and come back onc
 
 Shipgro stores the step and each place's dates, never what was typed. A place ends after 30 days. `GET` on the same route lists the project's steps. ADR 0010 records the boundary.
 
+### Commit recall
+
+When people install your product themselves, you can call one faulty commit back from only the copies that run it. This version works through the API and a command; it has no page yet.
+
+1. Give each copy its own report address: `POST /projects/<tenant>/<project>/recalls` with `{"op": "installation"}`. The answer's `report` is shown once. Whoever holds it can report as that copy, so hand it only to the copy's owner.
+2. After each install or update, the copy keeps its receipt: `node packages/tend/src/installation.ts keep <folder> <product> <commit>`. The command needs only that file and Node, so you can ship it with your product under this repository's licence.
+3. The copy's owner reports with `SHIP_REPORT_URL=<report> node packages/tend/src/installation.ts check <folder>`, by hand or on a schedule.
+4. An owner of the project recalls a commit on the same route: `{"op": "recall", "commit": "<faulty>", "fixedBy": "<repair>", "reason": "…", "condition": "…"}`, both commits in full. `condition` says what must be true after the repair.
+5. At its next check, a copy on that commit is told why and what repairs it, and keeps that in `ship-recall.json`. Any other copy hears nothing. The owner installs the repair and runs `keep` and `check` again, or declines with `refuse <folder> <reason>`.
+
+`GET` on the same route counts the copies called, asked, repaired, refused and silent for each recall, and the copies that never sent a receipt as unknown. A recall never changes, stops or updates a copy. ADR 0011 records the boundary.
+
 ## Ship receipts
 
 A ship receipt is a page for one change that anyone with its link can open without signing in. In the project room's Grow world, an owner or operator can publish one for a campaign whose post is published and whose release is still the active, healthy one. The page at `/r/<token>` on the API's `PUBLIC_LINK_ORIGIN` (falling back to `PUBLIC_ORIGIN`) shows the change title, commit, check results, release digest, release health, post link, consented visits within seven days (or not measured) and the proposed next task. `/r/<token>/image.png` is a 1200 by 630 share picture with the same values; it leaves out characters its bundled font lacks, such as emoji, rather than fetch fonts from outside. Revoking makes both return not found; publishing again creates a new link. The room logs who published or revoked and when.
@@ -89,10 +102,10 @@ Tend observes a live release; it never deploys one. In the project room's Tend w
 
 ## Run a live loop
 
-A live loop lets a few paths of a private installation answer the internet: GitHub deliveries to Tend, campaign visits, ship receipts and held places. Sign-in, the project room, the runner and everything else stay on the owner's machine. ADR 0005 records the boundary.
+A live loop lets a few paths of a private installation answer the internet: GitHub deliveries to Tend, campaign visits, ship receipts, held places and installed copies' reports. Sign-in, the project room, the runner and everything else stay on the owner's machine. ADR 0005 records the boundary.
 
-- `PUBLIC_LISTEN_PORT` opens a second listener in the API that answers only `POST /hooks/github`, `GET` and `POST /visit/<id>`, `GET /r/<token>` with its picture, `POST /hold/<key>`, and `GET` and `POST /place/<token>`, and 404 to everything else.
-- `PUBLIC_LINK_ORIGIN`, an HTTPS domain without a port, is where visit links, receipt URLs and held places point, and the only origin the visit form accepts. Sign-in and cookies stay on `PUBLIC_ORIGIN`. Unset, links use `PUBLIC_ORIGIN`.
+- `PUBLIC_LISTEN_PORT` opens a second listener in the API that answers only `POST /hooks/github`, `GET` and `POST /visit/<id>`, `GET /r/<token>` with its picture, `POST /hold/<key>`, `GET` and `POST /place/<token>`, and `POST /installed/<key>`, and 404 to everything else.
+- `PUBLIC_LINK_ORIGIN`, an HTTPS domain without a port, is where visit links, receipt URLs, held places and installed copies' reports point, and the only origin the visit form accepts. Sign-in and cookies stay on `PUBLIC_ORIGIN`. Unset, links use `PUBLIC_ORIGIN`.
 
 In Compose, setting `PUBLIC_LINK_ORIGIN` in your shell opens the listener on `127.0.0.1:18082`, and the `live` profile adds `publisher`, the Grow worker that posts scheduled campaigns. Compose passes these settings from your shell when they are set, and leaves them unset otherwise:
 
