@@ -3,12 +3,104 @@
   <head>
     <meta charset="utf-8">
     <title>Acme signup</title>
+    <style>
+      * { box-sizing: border-box; }
+      [hidden] { display: none !important; }
+      body { margin: 0; background: #f3f5f8; color: #17202e; font: 17px/1.5 system-ui, sans-serif; }
+      main { max-width: 34rem; margin: 0 auto; padding: 48px 20px; }
+      h1 { margin: 0 0 24px; font-size: 32px; line-height: 1.15; }
+      h2 { margin: 0 0 16px; font-size: 22px; line-height: 1.25; }
+      p { margin: 0 0 16px; overflow-wrap: anywhere; }
+      section { margin-bottom: 20px; padding: 28px; background: #fff; border: 1px solid #d6dce5; border-radius: 14px; }
+      section > :last-child { margin-bottom: 0; }
+      form + p { margin-top: 16px; }
+      label { display: block; margin-bottom: 18px; font-weight: 600; }
+      input, textarea { display: block; width: 100%; margin-top: 6px; padding: 11px 12px; border: 1px solid #7d8899; border-radius: 8px; background: #fff; color: inherit; font: inherit; font-weight: 400; }
+      label[for=code] { margin-bottom: 6px; }
+      #code { width: 11rem; margin: 0 0 18px; font: 24px ui-monospace, monospace; letter-spacing: .18em; }
+      button { min-height: 48px; padding: 10px 20px; border: 0; border-radius: 8px; background: #1f4fd8; color: #fff; font: inherit; font-weight: 700; cursor: pointer; }
+      :focus-visible { outline: 3px solid #17202e; outline-offset: 2px; }
+      .step { margin-bottom: 4px; color: #566275; font-size: 15px; }
+      .demo { color: #566275; font-size: 15px; }
+      #wrong { color: #b3201b; font-weight: 600; }
+      #hold { background: #ffe14a; border: 2px solid #17202e; }
+      #hold button { background: #17202e; }
+    </style>
   </head>
   <body>
-    <h1>Sign up for Acme</h1>
-    <form action="/signup" method="post">
-      <label>Email <input type="email" name="email" required></label>
-      <button>Create account</button>
-    </form>
+    <main>
+      <h1>Sign up for Acme</h1>
+      <p id="note" role="status" hidden></p>
+      <section id="details">
+        <p class="step">Step 1 of 2</p>
+        <h2>Your details</h2>
+        <form name="details">
+          <label>Name <input name="name" autocomplete="name" required></label>
+          <label>Email <input type="email" name="email" autocomplete="email" required></label>
+          <label>What will you use Acme for? <textarea name="use" rows="3"></textarea></label>
+          <button>Continue</button>
+        </form>
+      </section>
+      <section id="confirm" hidden>
+        <p class="step">Step 2 of 2</p>
+        <h2>Confirm your email</h2>
+        <p>Enter the six-digit code sent to <b id="to"></b>.</p>
+        <p class="demo">This demo sends no email. The code is 204816.</p>
+        <form name="confirm">
+          <label for="code">Code</label>
+          <input id="code" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="5" required>
+          <p id="wrong" role="alert" hidden></p>
+          <button>Create account</button>
+        </form>
+      </section>
+      <section id="hold" hidden>
+        <h2>Stuck? Hold your place.</h2>
+        <p>You get a private link that opens this step again once it is fixed. What you typed stays in this browser for 30 days.</p>
+        <form name="hold" action="HOLD_ADDRESS" method="post"><button>Hold my place</button></form>
+      </section>
+      <section id="done" hidden>
+        <h2>Your account is ready.</h2>
+        <p>Welcome, <b id="who"></b>.</p>
+      </section>
+    </main>
+    <script>
+      const { details, confirm: check, hold } = document.forms;
+      const $ = (id) => document.getElementById(id);
+      const show = (...ids) => document.querySelectorAll("section").forEach((s) => (s.hidden = !ids.includes(s.id)));
+      const note = (text) => { $("note").textContent = text; $("note").hidden = false; };
+      const toConfirm = () => { $("to").textContent = details.elements.email.value; show("confirm"); check.code.focus(); };
+      details.addEventListener("submit", (e) => { e.preventDefault(); $("note").hidden = true; toConfirm(); });
+      check.addEventListener("submit", (e) => {
+        e.preventDefault();
+        const code = check.code.value;
+        if (code === "204816") {
+          localStorage.removeItem("held-place");
+          $("who").textContent = details.elements.name.value;
+          $("note").hidden = true;
+          return show("done");
+        }
+        $("wrong").textContent = code.length < 6 ? `That code has ${code.length} digits. It needs six.` : "That is not the code.";
+        $("wrong").hidden = false;
+        show("confirm", "hold");
+      });
+      // The held case never leaves this browser: the form below posts no field, and only the private link comes back.
+      hold.addEventListener("submit", () => {
+        const typed = Object.fromEntries(new FormData(details));
+        localStorage.setItem("held-place", JSON.stringify({ until: Date.now() + 30 * 86400000, typed }));
+      });
+      const back = new URLSearchParams(location.search).get("place");
+      let held = JSON.parse(localStorage.getItem("held-place"));
+      if (held && (back === "gone" || held.until < Date.now())) {
+        localStorage.removeItem("held-place");
+        held = null;
+      }
+      if (back === "gone") note("You let your place go. What you typed was deleted from this browser.");
+      if (back === "open" && held) {
+        for (const [name, value] of Object.entries(held.typed)) details.elements[name].value = value;
+        toConfirm();
+        note("Welcome back. This is the step where you stopped, with what you typed before.");
+      } else if (back === "open") note("This browser does not have what you typed. Open your link in the browser where you held your place, or start again here.");
+      if (back) history.replaceState(null, "", location.pathname);
+    </script>
   </body>
 </html>

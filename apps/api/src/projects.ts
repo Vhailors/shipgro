@@ -26,7 +26,7 @@ import {
   newRoom,
   Stage,
   TerminalOp,
-  TerminalView, PhoneItem, PhoneCommand, RunnerRoster, ShipPull, RoleAgents, ROSTER_NAME, StepJob, StepResult, MonitorCommand, Loan, LoanedChange, type RemovalCheck } from "@loop/contracts";
+  TerminalView, PhoneItem, PhoneCommand, RunnerRoster, ShipPull, RoleAgents, ROSTER_NAME, StepJob, StepResult, MonitorCommand, Loan, LoanedChange, HeldStep, PlaceCommand, type RemovalCheck } from "@loop/contracts";
 import { cancelMonitor, listMonitors, monitorPlan, monitorSchema, nextNight, scheduleMonitor } from "../../../packages/tend/src/monitors.ts";
 import { RunEngine } from "../../../packages/engine/src/engine.ts";
 import { ActiveRun, RunStore } from "../../../packages/engine/src/store.ts";
@@ -56,6 +56,7 @@ import {
   audit,
   setTarget,
   incidentBrief,
+  liveChange,
   recordProposal,
   type Tend,
   type Release,
@@ -81,6 +82,7 @@ import {
   revokeReceipt,
   tokenPattern,
 } from "../../../packages/grow/src/receipts.ts";
+import { findPlace, holdPlace, letGo, listSteps, nameFix, openPlaces, placeHtml, placeSchema, returnUrl, saveStep, stepUrl, type Step } from "../../../packages/grow/src/places.ts";
 import { stripVTControlCharacters } from "node:util";
 let runnerRoster: RunnerRoster | null = null;
 
@@ -201,6 +203,50 @@ async function publicReceipt(req: IncomingMessage, res: ServerResponse, url: URL
   res
     .writeHead(200, { "content-type": "text/html;charset=utf-8" })
     .end(receiptHtml(view, credit, c.share!.url + "/image.png"));
+}
+
+let placesReady: Promise<void> | undefined;
+function placeTables() {
+  return (placesReady ??= placeSchema(db).catch((e) => {
+    placesReady = undefined;
+    throw e;
+  }));
+}
+/**
+ * Hold my place, pressed on the owner's site: a plain form post there, answered with the visitor's private page. The
+ * body is never read, so nothing the site's form might send is received (ADR 0010).
+ */
+async function holdRequest(req: IncomingMessage, res: ServerResponse, url: URL) {
+  const key = url.pathname.slice("/hold/".length);
+  if (req.method !== "POST" || !tokenPattern.test(key)) throw new Failure(404);
+  await placeTables();
+  const step = await stepUrl(db, key);
+  if (!step) throw new Failure(404);
+  if (!linkOrigin || req.headers.origin !== new URL(step).origin) throw new Failure(403);
+  const token = await holdPlace(db, key);
+  if (!token) throw new Failure(429);
+  res.writeHead(303, { location: new URL("/place/" + token, linkOrigin).href }).end();
+}
+async function heldPlace(req: IncomingMessage, res: ServerResponse, url: URL) {
+  const token = url.pathname.slice("/place/".length);
+  if (!["GET", "POST"].includes(req.method ?? "")) throw new Failure(404);
+  await placeTables();
+  const place = tokenPattern.test(token) ? await findPlace(db, token) : undefined;
+  // A no-referrer document sends a null Origin with its own form; same-origin still keeps the private link from the site.
+  res.setHeader("referrer-policy", "same-origin");
+  res.setHeader(
+    "content-security-policy",
+    // Letting go ends on the site, and Chromium checks a form's redirect against form-action as well as its post.
+    `default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'self'${place ? " " + new URL(place.url).origin : ""}; frame-ancestors 'none'`,
+  );
+  if (req.method === "POST") {
+    if (!linkOrigin || req.headers.origin !== linkOrigin) throw new Failure(403);
+    if (place) {
+      await letGo(db, token);
+      return void res.writeHead(303, { location: returnUrl(place.url, "gone") }).end();
+    }
+  }
+  res.writeHead(place ? 200 : 404, { "content-type": "text/html;charset=utf-8" }).end(placeHtml(place));
 }
 
 const live = liveNet(process.env),
@@ -792,7 +838,7 @@ const s3 = new S3Client({
   region: "us-east-1",
   forcePathStyle: true,
 });
-/** Where visit links and receipt URLs point, and the only origin a visit form accepts (PR-13); sign-in stays on PUBLIC_ORIGIN. */
+/** Where visit links, receipt URLs and held places point, and the only origin a visit form accepts (PR-13); sign-in stays on PUBLIC_ORIGIN. */
 function publicLinkOrigin() {
   const raw = process.env.PUBLIC_LINK_ORIGIN;
   if (!raw) return process.env.PUBLIC_ORIGIN;
@@ -801,12 +847,14 @@ function publicLinkOrigin() {
   if (url.href !== url.origin + "/") throw Error("PUBLIC_LINK_ORIGIN must be an origin without a path, query or fragment");
   return url.origin;
 }
-/** The only requests the public listener answers (PR-13, ADR 0005); everything else there is not found. */
+/** The only requests the public listener answers (PR-13, PR-17, ADR 0005); everything else there is not found. */
 function publicPath(method: string | undefined, path: string) {
   return (
     (method === "POST" && path === "/hooks/github") ||
     ((method === "GET" || method === "POST") && /^\/visit\/[^/]+$/.test(path)) ||
-    (method === "GET" && /^\/r\/[^/]+(\/image\.png)?$/.test(path))
+    (method === "GET" && /^\/r\/[^/]+(\/image\.png)?$/.test(path)) ||
+    (method === "POST" && /^\/hold\/[^/]+$/.test(path)) ||
+    ((method === "GET" || method === "POST") && /^\/place\/[^/]+$/.test(path))
   );
 }
 class Failure extends Error {
@@ -1231,6 +1279,8 @@ async function handle(req: IncomingMessage, res: ServerResponse, door = false) {
       return await campaignVisit(req, res, url);
     if (url.pathname.startsWith("/r/"))
       return await publicReceipt(req, res, url);
+    if (url.pathname.startsWith("/hold/")) return await holdRequest(req, res, url);
+    if (url.pathname.startsWith("/place/")) return await heldPlace(req, res, url);
     const pair = url.pathname.match(
       /^\/projects\/([^/]+)\/([^/]+)\/runner\/(poll|ack|message|diff|saved|step)$/,
     );
@@ -1769,6 +1819,45 @@ async function handle(req: IncomingMessage, res: ServerResponse, door = false) {
         join timeline t on (t.tenant_id,t.project_id,t.subject_id)=(c.tenant_id,c.project_id,c.id)
         where c.tenant_id=${tenant} and c.project_id=${project} and t.body ? 'loan' order by t.seq desc`;
       return json(res, loans.map((l) => LoanedChange.parse({ change: l.id, title: l.title, loan: l.loan, checks: checks.get(l.id) ?? [] })));
+    }
+    // The steps where a stopped visitor may hold a place. How many are held is not reported here.
+    if (route === "places" && !tail.length && ["GET", "POST"].includes(req.method ?? "")) {
+      const role = await membership(db),
+        scope = { tenant: tenant!, project: project! };
+      if (!linkOrigin) throw new Failure(409);
+      const shown = (step: Step) => HeldStep.parse({ ...step, hold: new URL("/hold/" + step.key, linkOrigin).href });
+      await placeTables();
+      if (req.method === "GET") return json(res, (await listSteps(db, scope)).map(shown));
+      if (!["owner", "operator"].includes(role)) deny(403);
+      const cmd = PlaceCommand.parse(await body(req));
+      await tendSchema();
+      if (cmd.op === "step") {
+        const local = Boolean(env.GROW_LOCAL_STUB_ORIGIN);
+        let step: URL;
+        try {
+          step = (local ? localStubUrl : httpsUrl)(cmd.url);
+        } catch {
+          throw new Failure(422, "step-url");
+        }
+        // A place sends its visitor back to the step, so the step must be on the site whose domain the owner proved to
+        // Tend; the same site is where Tend sees the fix live.
+        const [row] = await db`select snapshot#>>'{target,url}' as url from tend_projects where tenant=${tenant} and project=${project}`;
+        if (!local && (!row?.url || new URL(row.url).origin !== step.origin)) throw new Failure(409, "release-url");
+        return json(res, shown(await saveStep(db, scope, cmd.title, step.href)));
+      }
+      const step = await db.begin(async (sql) => {
+        if (!["owner", "operator"].includes(await membership(sql))) deny(403);
+        const [change] = await sql`select 1 from changes where tenant_id=${tenant} and project_id=${project} and id=${cmd.change}`;
+        const step = change && (await nameFix(sql, scope, cmd.step, cmd.change));
+        if (!step) throw new Failure(404);
+        // The worker opens places under this row's lock when it sees the fix live. Reading it after the fix is named
+        // leaves no moment where both miss the other.
+        const [row] = await sql`select snapshot from tend_projects where tenant=${tenant} and project=${project} for share`;
+        const s = row?.snapshot as Tend | undefined;
+        if (s && liveChange(s) === cmd.change) await openPlaces(sql, scope, cmd.change, s.observation!.at);
+        return step;
+      });
+      return json(res, shown(step));
     }
     if (route === "ship" && !tail.length && ["GET", "POST"].includes(req.method ?? "")) {
       const role = await membership(db);
