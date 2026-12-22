@@ -27,7 +27,7 @@ import {
   Stage,
   TerminalOp,
   TerminalView, PhoneItem, PhoneCommand, RunnerRoster, ShipPull, RoleAgents, ROSTER_NAME, StepJob, StepResult, MonitorCommand, Loan, LoanedChange, HeldStep, PlaceCommand, RecallCommand, type RemovalCheck } from "@loop/contracts";
-import { cancelMonitor, listMonitors, monitorPlan, monitorSchema, nextNight, scheduleMonitor } from "../../../packages/tend/src/monitors.ts";
+import { answerSignal, cancelMonitor, listMonitors, monitorPlan, monitorSchema, nextNight, scheduleMonitor } from "../../../packages/tend/src/monitors.ts";
 import { RunEngine } from "../../../packages/engine/src/engine.ts";
 import { ActiveRun, RunStore } from "../../../packages/engine/src/store.ts";
 import { stageOf } from "../../../packages/engine/src/roles.ts";
@@ -58,6 +58,7 @@ import {
   incidentBrief,
   liveChange,
   recordProposal,
+  recordSignal,
   type Tend,
   type Release,
 } from "../../../packages/tend/src/decisions.ts";
@@ -1679,6 +1680,18 @@ async function handle(req: IncomingMessage, res: ServerResponse, door = false) {
         return json(res, { id: cmd.id, cancelled: true });
       }
       await tendSchema();
+      if (cmd.op === "answer") {
+        await db.begin(async (sql) => {
+          const [row] = await sql`select snapshot from tend_projects where tenant=${tenant} and project=${project} for update`;
+          const plan = row && (await answerSignal(sql, scope, cmd.id, cmd.seen, actor));
+          if (plan?.check.kind !== "signal") throw new Failure(404);
+          if (!cmd.seen) return;
+          const s = row.snapshot as Tend;
+          recordSignal(s, actor, plan.release, plan.check.signal, plan.check.failure);
+          await sql`update tend_projects set snapshot=${sql.json(JSON.parse(JSON.stringify(s)))} where tenant=${tenant} and project=${project}`;
+        });
+        return json(res, { id: cmd.id, seen: cmd.seen });
+      }
       const [row] = await db`select snapshot from tend_projects where tenant=${tenant} and project=${project}`;
       const active = (row?.snapshot as Tend | undefined)?.active;
       if (!active) throw new Failure(409, "no-active-release");

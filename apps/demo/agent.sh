@@ -4,7 +4,8 @@
 # prompt arrives on standard input, the working directory is the change's copy of the repository, and everything it
 # prints is its reply. It knows the demo's five changes by title. Its first build of the page description leaves it
 # empty, so the tester fails once and the builder repairs it from the tester's verdict, as a real agent would. That repair
-# runs too long for a search result, which no check covers: the failure report predicts it and its script shows it.
+# runs too long for a search result, which no check covers: the failure report predicts it and its script shows it. The
+# report on the code field names a failure no sandbox can test, which Tend asks about once that change is live.
 set -eu
 if [ "${1:-}" = "--version" ]; then
   echo "shipgro-scripted-agent 1"
@@ -81,7 +82,8 @@ case "$role" in
     verdict "$failed"
     ;;
   forecaster)
-    if [ "$change" = "Describe the signup page for search results" ]; then
+    case "$change" in
+      "Describe the signup page for search results")
       cat <<'REPORT'
 {"scenarios": [
 {"failure": "Search results cut the description off in the middle of a sentence.", "trigger": "The description has more than 160 characters.", "signal": "The search result ends in three dots within a week.", "script": "text=$(awk -F'\"' '/<meta name=\"description\"/ { print $4 }' index.html)\n[ -n \"$text\" ] || exit 3\necho \"The description has ${#text} characters.\"\n[ ${#text} -le 160 ] || exit 10"},
@@ -89,13 +91,22 @@ case "$role" in
 {"failure": "Fewer people open the page from search than before.", "trigger": "Search engines show this description in place of text they picked themselves.", "signal": "Visits from search fall by a third within 14 days.", "script": null}
 ]}
 REPORT
-    else
+      ;;
+      "Take all six digits of the code")
+      cat <<'REPORT'
+{"scenarios": [
+{"failure": "People who come back to the code field still cannot finish.", "trigger": "The code in their message expired while the field took only five digits.", "signal": "More than two people write to support about an expired code within 7 days.", "script": null}
+]}
+REPORT
+      ;;
+      *)
       cat <<'REPORT'
 {"scenarios": [
 {"failure": "The page no longer passes its own check once this ships.", "trigger": "The check runs on the page exactly as this change leaves it.", "signal": "The commit check fails on the first commit after the merge.", "script": "sh check.sh || exit 10"}
 ]}
 REPORT
-    fi
+      ;;
+    esac
     ;;
   *)
     echo "Unknown role: $role"

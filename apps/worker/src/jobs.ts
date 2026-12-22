@@ -5,14 +5,16 @@ import { createServer } from "node:http";
 import {
   digest,
   expireObservation,
-  liveChange,
+  liveRelease,
   recordProbe,
   templates,
+  type Release,
   type Tend,
   type Template,
 } from "../../../packages/tend/src/decisions.ts";
 import { liveNet, probeLive, type LiveNet } from "../../../packages/tend/src/live.ts";
-import { cancelMonitor, monitorPlan, monitorSchema, releaseResults, scheduleMonitor } from "../../../packages/tend/src/monitors.ts";
+import { cancelMonitor, monitorPlan, monitorSchema, releaseResults, scheduleMonitor, scheduleSignals } from "../../../packages/tend/src/monitors.ts";
+import { approvedReport } from "../../../packages/engine/src/store.ts";
 import {
   growSchema,
   mastodon,
@@ -60,10 +62,11 @@ export async function machineMonitor(db:postgres.Sql, args:string[]) {
       await sql`select pg_advisory_xact_lock(hashtextextended(${machine},1))`;
       const [used]=await sql`select count(*)::int as slots,coalesce(sum((plan->>'cpu')::int),0)::int as cpu,coalesce(sum((plan->>'ramMiB')::int),0)::int as ram from runner_monitors where machine=${machine} and expires>now() and not cancelled`;
       if(used.slots>=caps)return null;
-      const [j]=await sql`with candidate as (select id from runner_monitors where not cancelled and due<=now() and (expires is null or expires<=now()) and (plan->>'cpu')::int<=${availableParallelism()-used.cpu} and (plan->>'ramMiB')::int<=${Math.floor(freemem()/1048576)-used.ram} and (plan->>'gpu'='' or plan->>'gpu'=${gpu}) order by (plan->>'priority')::int desc,due,id for update skip locked limit 1) update runner_monitors m set machine=${machine},lease=gen_random_uuid(),expires=now()+interval '30 seconds' from candidate c where c.id=m.id returning m.*`;return j;
+      const [j]=await sql`with candidate as (select id from runner_monitors where not cancelled and plan#>>'{check,kind}'<>'signal' and due<=now() and (expires is null or expires<=now()) and (plan->>'cpu')::int<=${availableParallelism()-used.cpu} and (plan->>'ramMiB')::int<=${Math.floor(freemem()/1048576)-used.ram} and (plan->>'gpu'='' or plan->>'gpu'=${gpu}) order by (plan->>'priority')::int desc,due,id for update skip locked limit 1) update runner_monitors m set machine=${machine},lease=gen_random_uuid(),expires=now()+interval '30 seconds' from candidate c where c.id=m.id returning m.*`;return j;
     });
     if(!job){await delay(1000);continue;}
     const plan=monitorPlan.parse(job.plan),check=plan.check;
+    if(check.kind==='signal')throw Error('Only a person answers a stop signal');
     let result:Record<string,string|number|boolean>;
     try {const response=await fetch(check.kind==='preview'?(process.env.TEND_PREVIEW_ORIGIN??'http://127.0.0.1:8137')+'/preview/'+digest(check.template):'https://registry.npmjs.org/'+encodeURIComponent(check.name)+'/latest',{redirect:'error',signal:AbortSignal.timeout(5000)});
       if(check.kind==='preview')result={kind:check.kind,status:response.status,healthy:response.ok && (await response.text())===templates[check.template]};
@@ -228,20 +231,35 @@ export async function observeLive(db: postgres.Sql, net: LiveNet) {
       const s = current?.snapshot as Tend | undefined;
       if (s && (result ? recordProbe(s, row.id, result) : expireObservation(s, row.id, at))) {
         await sql`update tend_projects set snapshot=${sql.json(JSON.parse(JSON.stringify(s)))} where tenant=${row.tenant} and project=${row.project}`;
+        const scope = { tenant: row.tenant, project: row.project }, released = liveRelease(s);
         // The people a step stopped get back in with the observation that shows its fix live, never before it.
-        const change = liveChange(s);
-        if (change) await openPlaces(sql, { tenant: row.tenant, project: row.project }, change, s.observation!.at);
+        if (released?.projectChange) await openPlaces(sql, scope, released.projectChange, s.observation!.at);
+        // A report that cannot be read must not keep a healthy release from settling, which would end as an incident.
+        if (released) await sql.savepoint((inner) => watchUntested(inner, scope, released)).catch(captureException);
       }
     });
   }
   return due.length;
+}
+/**
+ * Puts what a live change's failure report could not test under Tend's scheduled checks. The pull request ShipGro opened
+ * says which change and which diff the release holds; a release from another pull request has only the change its owner
+ * linked.
+ */
+async function watchUntested(sql: postgres.TransactionSql, scope: { tenant: string; project: string }, release: Release) {
+  const [ships] = await sql`select to_regclass('ship_pulls') is not null as ready`;
+  const [pull] = ships!.ready ? await sql`select change,sha256 from ship_pulls where tenant=${scope.tenant} and project=${scope.project} and 'pulls/'||number=${release.change}` : [];
+  const change: string | undefined = pull?.change ?? release.projectChange;
+  if (!change) return;
+  const approved = await approvedReport(sql, scope, change, pull?.sha256);
+  if (approved) await scheduleSignals(sql, scope, release.sha, change, approved.run, approved.report);
 }
 async function liveObserver(db: postgres.Sql) {
   const net = liveNet(process.env);
   let ready = false;
   for (;;) {
     try {
-      if (!ready) await placeSchema(db);
+      if (!ready) await Promise.all([placeSchema(db), monitorSchema(db)]);
       ready = true;
       await expirePlaces(db);
       await observeLive(db, net);

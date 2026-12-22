@@ -248,6 +248,8 @@ export default async function Project({
       every = form.get("every");
     const command = op === "cancel"
       ? { op, id: form.get("id") }
+      : op === "seen" || op === "not-seen"
+      ? { op: "answer", id: form.get("id"), seen: op === "seen" }
       : {
           op,
           check: kind === "dependency" ? { kind, name: form.get("name"), installed: form.get("installed") } : { kind },
@@ -899,7 +901,7 @@ export default async function Project({
                     </form>
                   )}
                   {Array.from(new Set(tend.timeline.flatMap(e => e.release ? [e.release] : []))).map(release => <details key={release} id={releaseAnchor(release)}><summary>Release checks · {release}</summary><ul>{tend.timeline.filter(e => e.release === release).map((e,i) => <li key={i}>{e.at} · {e.message}</li>)}</ul></details>)}
-                  <ScheduledChecks monitors={monitors} operator={operator} action={monitorAction} active={tend.active} />
+                  <ScheduledChecks monitors={monitors} changes={changesById} operator={operator} action={monitorAction} active={tend.active} />
                   <h3 id="incident-timeline" tabIndex={-1}>Incident timeline</h3>
                   <ol>
                     {tend.timeline.map((e, i) => (
@@ -1193,28 +1195,43 @@ function every(seconds: number) {
   return seconds === 86400 ? "nightly" : seconds % 60 ? `every ${seconds} s` : `every ${seconds / 60} min`;
 }
 function checkName(check: TendMonitor["check"]) {
+  if (check.kind === "signal") return "Stop signal";
   return check.kind === "preview" ? `Preview page (${check.template})` : `Dependency ${check.name} ${check.installed}`;
 }
 function outcome({ result }: TendMonitor["results"][number]) {
   if (result.available === false) return { failed: true, text: "no answer" };
+  if (result.kind === "signal") return { failed: !!result.seen, text: `${result.seen ? "stop signal seen" : "stop signal not seen"} · ${result.by}` };
   if (result.kind === "preview") return { failed: !result.healthy, text: `${result.healthy ? "healthy" : "unhealthy"} · HTTP ${result.status}` };
   return { failed: !!result.differs, text: result.differs ? `latest ${result.latest}, installed ${result.installed}` : `up to date · ${result.latest}` };
 }
 /**
- * Tend's scheduled checks on the active release, each with its next run and its last five results. A failed result
- * is shown as evidence; nothing in the room acts on it.
+ * Tend's scheduled checks, each with its next run and its last five results. A failed result is shown as evidence;
+ * nothing in the room acts on it. A stop signal's check asks a person, so it says since when it has waited for one.
  */
-function ScheduledChecks({ monitors, operator, action, active }: { monitors?: TendMonitor[]; operator: boolean; action: (form: FormData) => Promise<void>; active?: Tend["active"] }) {
+function ScheduledChecks({ monitors, changes, operator, action, active }: { monitors?: TendMonitor[]; changes: Map<string, ProjectChange>; operator: boolean; action: (form: FormData) => Promise<void>; active?: Tend["active"] }) {
   const now = Date.now();
   return (
     <section id="scheduled-checks" tabIndex={-1} aria-labelledby="scheduled-checks-title">
       <h3 id="scheduled-checks-title">Scheduled checks</h3>
       {monitors === undefined ? <p>Scheduled checks are unavailable.</p> : !monitors.length && <p>No scheduled checks.</p>}
-      {monitors?.map((m) => (
-        <article key={m.id} className="monitor">
+      {monitors?.map((m) => {
+        const signal = m.check.kind === "signal" ? m.check : undefined,
+          seen = m.results[0]?.result.seen,
+          due = Date.parse(m.next) <= now;
+        return <article key={m.id} className="monitor">
           <h4>{`${checkName(m.check)} · ${every(m.intervalSeconds)}`}</h4>
+          {signal && (
+            <>
+              <p><strong>{signal.signal}</strong></p>
+              <p>{`Predicted for ${changes.get(signal.change)?.title ?? "a change you cannot list"}, and not testable before its release: ${signal.failure}`}</p>
+              <p>{`When: ${signal.trigger}`}</p>
+            </>
+          )}
           <p>
-            <small>{`Release ${m.release.slice(0, 12)} · next run `}<time dateTime={m.next}>{m.next}</time></small>
+            <small>
+              {`Release ${m.release.slice(0, 12)} · ${!signal ? "next run " : seen ? "seen, so nobody is asked again" : due ? "waiting for an answer since " : "asks a person next at "}`}
+              {!(signal && seen) && <time dateTime={m.next}>{m.next}</time>}
+            </small>
           </p>
           {m.results.length ? (
             <ol aria-label="Last results, newest first">
@@ -1227,18 +1244,24 @@ function ScheduledChecks({ monitors, operator, action, active }: { monitors?: Te
                 );
               })}
             </ol>
-          ) : <p>No result yet.</p>}
+          ) : <p>{signal ? "Nobody has answered yet." : "No result yet."}</p>}
           {m.results.some((r) => outcome(r).failed) && (
             <p><small>A failed check is evidence only: Tend promotes, rolls back and deploys nothing on its own.</small></p>
           )}
           {operator && (
             <form action={action}>
               <input type="hidden" name="id" value={m.id} />
+              {signal && !seen && (
+                <>
+                  <button name="op" value="not-seen">Not seen</button>{" "}
+                  <button name="op" value="seen">Stop signal seen</button>{" "}
+                </>
+              )}
               <button name="op" value="cancel">Cancel check</button>
             </form>
           )}
-        </article>
-      ))}
+        </article>;
+      })}
       {operator && monitors !== undefined && active && (
         <form action={action}>
           <fieldset>
@@ -1291,7 +1314,7 @@ function IncidentReport({ report }: { report: FailureReport }) {
               <span className="tag">{fared(s)}</span>
               <strong>{s.failure}</strong>
               <p>{`When: ${s.trigger}`}</p>
-              {s.state === "untested" && <><p>{s.note}</p><p>{`Watch for after release: ${s.signal}`}</p></>}
+              {s.state === "untested" && <><p>{s.note}</p><p>{`Stop signal: ${s.signal}`}</p><p><small>Once Tend sees this change live, it asks every night whether anyone saw this.</small></p></>}
               {s.output && <details><summary>What its script printed</summary><pre>{s.output}</pre></details>}
             </li>
           ))}
