@@ -1,6 +1,6 @@
 import { displayName, sourceUrl } from "../worlds/Brand";
 import { LegalPage, Operator } from "../worlds/LegalPage";
-import { pageMetadata } from "../site";
+import { operator, pageMetadata } from "../site";
 
 export const metadata = pageMetadata(
   "/terms",
@@ -10,6 +10,7 @@ export const metadata = pageMetadata(
 
 export default function Terms() {
   const source = sourceUrl();
+  const contact = operator()?.contact;
   return (
     <LegalPage path="/terms" title="Terms of use">
       <h2>Who runs this site</h2>
@@ -39,7 +40,9 @@ export default function Terms() {
         has by law.
       </p>
       <h2>Complaints</h2>
-      <p>Write to the address above if something is wrong. We answer within 14 days.</p>
+      <p>
+        Write to <a href={`mailto:${contact}`}>{contact}</a> if something is wrong. We answer within 14 days.
+      </p>
       <h2>Law</h2>
       <p>
         The law of the operator’s country applies. If you are a consumer, you keep the protection of the mandatory law
