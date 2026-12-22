@@ -33,6 +33,7 @@ Raw transcripts, prompts, credentials, backups and private session files do not 
 | Removal of a change on loan | Implemented; the demo that shows it has not been run yet; no due-date reminder, measurement or return | PR-16, ADR 0009, `npm run demo` |
 | Held places | Implemented for one step of a site: hold, private link, open on the live fix, let go; not yet run end to end; no held counts, no script for other sites | PR-17, ADR 0010, `npm run demo` |
 | Commit recall | Implemented through the API and a command for one commit: receipt, report, recall, refusal, counts; not yet run; no page, notice or tracking through rewritten copies | PR-18, ADR 0011, `npm run demo` |
+| Failure report before approval | Implemented for up to three predicted failures: one agent turn, scripts tried in the sandbox, repair, approval gate in the room; not yet run; no scheduled check from what could not be tested | PR-19, ADR 0012, `npm run demo` |
 | Licence choice | Recorded, not applied | ADR 0006 |
 | Vision, PRD, ADRs and checkpoint | Implemented | `VISION.md`, `docs/PRD.md`, `docs/adr/`, this file |
 | Session-sourced product requirements | Recorded as open; partly implemented | `docs/PRD.md` OR-1 to OR-7, each citing the founding session |

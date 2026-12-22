@@ -11,6 +11,7 @@ import { jwtVerify } from "jose";
 import {
   Id,
   MAX_DIFF_BYTES,
+  MAX_REPORT,
   Stage,
   TerminalOp,
   type TerminalView, RunnerRoster, MODEL_HOSTS, ROSTER_NAME, StepJob, type Agent, type ContainmentReceipt, type StepResult } from "../../../packages/contracts/src/index.ts";
@@ -36,6 +37,28 @@ async function run(bin: string, args: string[]) {
 }
 async function docker(...args: string[]) {
   return run("/usr/bin/docker", ["--host", "unix://" + socketPath, ...args]);
+}
+/**
+ * Runs one script on a fresh copy of the sandbox's source and answers its exit status with the end of its output. The
+ * output goes through a file, since a program the script leaves running would hold docker exec's own output open.
+ */
+async function runScript(name: string, script: string) {
+  const going = exec(
+    "/usr/bin/docker",
+    [
+      "--host", "unix://" + socketPath, "exec", "-i", name, "/bin/sh", "-c",
+      "{ cp -R /source/. /work/ && rm -f /work/.git && cat >/tmp/.script && cd /work; } || exit 125; timeout -s KILL 60 /bin/sh /tmp/.script >/tmp/.output 2>&1 </dev/null; ended=$?; tail -c 600 /tmp/.output; exit $ended",
+    ],
+    { env: clean, timeout: 90000, killSignal: "SIGKILL" },
+  );
+  going.child.stdin!.on("error", () => {});
+  going.child.stdin!.end(script);
+  const { status, output } = await going.then(
+    ({ stdout }) => ({ status: 0, output: stdout }),
+    (e: { code?: unknown; stdout?: string }) => ({ status: typeof e.code === "number" ? e.code : null, output: e.stdout ?? "" }),
+  );
+  // Printable text and line breaks only: the output is stored as JSON, which Postgres refuses with a NUL in it.
+  return { status, output: stripVTControlCharacters(output).replace(/[^\P{C}\n\t]/gu, "").trim() };
 }
 function stream(id: string): Promise<Duplex> {
   return new Promise((ok, fail) => {
@@ -576,7 +599,8 @@ export class PairedRunner implements TerminalAdapter {
    * Runs one engine step in a sandbox of its own: a worktree at the run's base with the run's diff applied, mounted
    * read-only into a container on an internal network whose only exit is an egress proxy admitting the agent's one model
    * host. The agent reads its prompt on standard input. A writing step's work area leaves only as a redacted diff, and
-   * every step ends with a containment receipt naming what the sandbox allowed and refused.
+   * every step ends with a containment receipt naming what the sandbox allowed and refused. A step with scripts runs them
+   * in place of the agent, one after another, in a sandbox that holds no credential and may reach no host.
    */
   async step(input: StepJob): Promise<StepResult> {
     const job = StepJob.parse(input),
@@ -588,7 +612,7 @@ export class PairedRunner implements TerminalAdapter {
     const id = randomUUID(),
       tree = join(this.root, id),
       name = "room-" + id,
-      host = MODEL_HOSTS[job.agent],
+      host = job.scripts ? null : MODEL_HOSTS[job.agent],
       startedAt = new Date().toISOString();
     let secrets: string[] = [];
     try {
@@ -613,7 +637,7 @@ export class PairedRunner implements TerminalAdapter {
         }
       }
       const extra: string[] = [];
-      if (config.credential) {
+      if (config.credential && !job.scripts) {
         const content = await readFile(await realpath(config.credential), "utf8"),
           copy = join(this.root, id + ".credential");
         await writeFile(copy, content, { mode: 0o600 });
@@ -640,7 +664,7 @@ export class PairedRunner implements TerminalAdapter {
         "--tmpfs", "/tmp:rw,nosuid,nodev,size=256m,mode=1777",
         "--tmpfs", "/work:rw,nosuid,nodev,size=64m,mode=1777",
         "--mount", `type=bind,src=${tree},dst=/source,readonly`,
-        "--mount", `type=bind,src=${config.binary},dst=/agent,readonly`,
+        ...(job.scripts ? [] : ["--mount", `type=bind,src=${config.binary},dst=/agent,readonly`]),
         ...extra,
         "--env", "HOME=/tmp",
         "--env", "HTTPS_PROXY=http://egress:3128",
@@ -650,14 +674,20 @@ export class PairedRunner implements TerminalAdapter {
         this.image, "/bin/sh", "-ec", "exec sleep 2147483647",
       );
       await docker("start", name);
-      const outcome = await new Promise<{ settled: true; reply: string } | { settled: false; reason: string }>((ok) => {
+      const scripts: NonNullable<StepResult["scripts"]> = [];
+      for (const script of job.scripts ?? []) {
+        // A restart empties the sandbox's memory-backed folders and ends every process, so no script sees another's leftovers.
+        if (scripts.length) await docker("restart", "-t", "0", name);
+        scripts.push(await runScript(name, script));
+      }
+      const outcome = job.scripts ? { settled: true as const, reply: "" } : await new Promise<{ settled: true; reply: string } | { settled: false; reason: string }>((ok) => {
         const reader = adapter.reader();
         const child = spawn(
           "/usr/bin/docker",
           [
             "--host", "unix://" + socketPath, "exec", "-i", name, "/bin/sh", "-ec",
             `cp -R /source/. /work/; rm -f /work/.git; ${adapter.credential ? `if test -f /run/room-credential; then mkdir -p "$(dirname '${adapter.credential}')"; ln -s /run/room-credential '${adapter.credential}'; fi; ` : ""}exec /agent "$@"`,
-            "room", ...adapter.args,
+            "room", ...(job.budget ? (adapter.budget?.(job.budget) ?? []) : []), ...adapter.args,
           ],
           { env: clean, stdio: ["pipe", "pipe", "ignore"] },
         );
@@ -695,7 +725,7 @@ export class PairedRunner implements TerminalAdapter {
         version: 1,
         run: job.run,
         step: job.id,
-        agent: job.agent,
+        agent: job.scripts ? null : job.agent,
         image: this.image,
         proxyImage: this.proxyImage,
         base: job.base,
@@ -711,8 +741,9 @@ export class PairedRunner implements TerminalAdapter {
         id: job.id,
         receipt,
         outcome: outcome.settled && !refusal ? "success" : "failure",
-        reply: (refusal ?? reply).slice(0, 4000),
+        reply: (refusal ?? reply).slice(0, job.role === "forecaster" ? MAX_REPORT : 4000),
         diff: (saved?.diff ?? removal)?.toString("base64"),
+        ...(job.scripts ? { scripts } : {}),
       };
     } finally {
       await this.removeSession(id);

@@ -1,12 +1,13 @@
 // `npm run demo`: from a clean clone to a first agent run with one command. It seeds a demo site's repository on a
 // local Git server, starts the stack with a paired runner (compose.yaml and compose.demo.yaml), then drives one change
-// through Build (a scripted agent as planner, builder, reviewer and tester), Ship it (a draft pull request on the local
-// Git server), Tend (the pull request's commit check, then a promotion to the local preview) and Grow (the released
-// page's audit and a campaign draft). That change goes out on loan, so the demo then merges it and three more and shows
-// the engine keeping its removal working. A visitor whom the site's own fault stopped holds their place there, and
-// their private link opens the step again once Tend sees the fix live. Last, the faulty commit is recalled from the
-// installed copies that run it. It prints the project room's link. It imports only Node and the installed copy's own
-// receipt keeper, which does the same, so the host needs no installed packages: Docker, Git and Node run it.
+// through Build (a scripted agent as planner, builder, reviewer, tester and writer of the failure report), Ship it (a
+// draft pull request on the local Git server), Tend (the pull request's commit check, then a promotion to the local
+// preview) and Grow (the released page's audit and a campaign draft). That change goes out on loan, so the demo then
+// merges it and three more and shows the engine keeping its removal working. A visitor whom the site's own fault stopped
+// holds their place there, and their private link opens the step again once Tend sees the fix live. Last, the faulty
+// commit is recalled from the installed copies that run it. It prints the project room's link. It imports only Node and
+// the installed copy's own receipt keeper, which does the same, so the host needs no installed packages: Docker, Git and
+// Node run it.
 import { execFileSync, spawnSync } from "node:child_process";
 import { generateKeyPairSync, randomBytes, randomUUID } from "node:crypto";
 import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
@@ -166,7 +167,7 @@ async function until<T>(what: string, seconds: number, read: () => Promise<T | u
   fail(`${what} did not happen within ${seconds} seconds.`);
 }
 
-// 5. Build: one change through the four roles, each played by the scripted agent in its own sandbox, and then its removal.
+// 5. Build: one change through the engine's roles, each played by the scripted agent in its own sandbox, and then its removal.
 const runner = await until("The runner pairing", 120, async () => {
   const r = await call<{ online: boolean; roster: Record<string, string> | null }>("room");
   return r.online && r.roster?.Scripted === "supported" ? r : undefined;
@@ -190,25 +191,31 @@ async function build(title: string, loan: Record<string, unknown> | undefined, l
   const change = (await call<{ subjectId: string }>("commands", { id: randomUUID(), type: "change.create", title, loan })).subjectId;
   say(`Created the change "${title}".`);
   const { id: run } = await call<{ id: string }>("engine", { change, agents });
-  if (loud) say("Build: started the engine run: planner, then builder, then reviewer and tester side by side.");
+  if (loud) say("Build: started the engine run: planner, then builder, then reviewer and tester side by side, then its failure report.");
   let shown = 0;
   const state = await until("The engine run reaching its approval gate", 300, async () => {
     const s = await call<RunState>("engine/" + run);
     for (const e of loud ? s.events.slice(shown) : []) {
       if (e.type === "attempt.started") say(`  ${e.data.node === "removal" ? "tester, on the page with the change taken out again," : e.data.role} started in its own sandbox`);
       if (e.type === "handoff.sent") say(`  ${e.data.from} handed to ${e.data.to}: ${String(e.data.text).split("\n")[0]}`);
-      if (e.type === "repair.started") say(`  ${e.data.label}: ${e.data.verdicts.map((v: { node: string }) => v.node).join(" and ")} failed, so the work went back to the builder`);
+      if (e.type === "repair.started") say(`  ${e.data.label}: ${e.data.verdicts[0].node === "forecaster" ? "a predicted failure came true" : e.data.verdicts.map((v: { node: string }) => v.node).join(" and ") + " failed"}, so the work went back to the builder`);
+      if (e.type === "report.written") say(`  Incident report, dated ${e.data.date}: ${e.data.scenarios.length} predicted failures; their scripts now run in a sandbox without an agent`);
+      if (e.type === "report.missing") fail(`the failure report was not written: ${e.data.reason}`);
+      if (e.type === "report.run") {
+        const { scenarios } = s.events.find((w) => w.type === "report.written")!.data;
+        for (const [i, r] of e.data.results.entries()) say(`    ${({ happened: "Came true", held: "Did not come true", untested: "Could not be tested" } as Record<string, string>)[r.state]}: ${scenarios[i].failure}${r.state === "untested" ? ` Watch for: ${scenarios[i].signal}` : ""}`);
+      }
       if (e.type === "step.receipt") say(`  ${e.data.node} receipt: allowed hosts ${JSON.stringify(e.data.receipt.allowedHosts)}, refused ${e.data.receipt.refused.length}, diff ${e.data.receipt.diff ? e.data.receipt.diff.bytes + " bytes" : "none"}`);
     }
     shown = s.events.length;
     if (["failed", "interrupted", "succeeded"].includes(s.cursor.status)) fail(`the engine run ended ${s.cursor.status}: ${JSON.stringify(s.events.at(-1)?.data)}`);
     return s.cursor.status === "waiting" ? s : undefined;
   });
-  // A repaired diff is the one the reviewer and tester passed, so the newest is the one Ship it takes.
+  // A repaired diff is the one that passed the checks and the report's scripts, so the newest is the one Ship it takes.
   const saved = state.events.findLast((e) => e.type === "diff.saved")!.data as Saved;
   const repairs = state.events.filter((e) => e.type === "repair.started").length;
   await call("engine/" + run, { decision: "approve" });
-  say(`Build: the reviewer and tester passed after ${repairs} repair${repairs === 1 ? "" : "s"}; approved the run at its gate. The builder's diff is ${saved.bytes} bytes, sha256 ${saved.sha256.slice(0, 12)}.`);
+  say(`Build: the reviewer, the tester and the failure report's scripts passed after ${repairs} repair${repairs === 1 ? "" : "s"}; approved the run at its gate. The builder's diff is ${saved.bytes} bytes, sha256 ${saved.sha256.slice(0, 12)}.`);
   return { change, title, saved };
 }
 type Ship = { change: string; number: number | null; url: string | null; state: string | null; head: string | null; checks: string | null };
