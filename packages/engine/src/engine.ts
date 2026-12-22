@@ -1,10 +1,11 @@
 // Derived from YAAO's server/engine.ts (Apache License 2.0, see ../NOTICE). Changed for Shipgro: runs live in Postgres
 // (store.ts) instead of a local journal, every agent step is dispatched to the paired runner's sandbox, steps hand off
-// through the project room's message relay, and the owner-question, skill and tool parts are left out.
+// through the project room's message relay, the owner-question, skill and tool parts are left out, and the removal of a
+// change on loan is built and tested as a run of its own.
 import { randomUUID } from "node:crypto";
-import { StepJob, type ContainmentReceipt, type RoleAgents, type StepResult } from "../../contracts/src/index.ts";
+import { StepJob, type ContainmentReceipt, type RemovalCheck, type RoleAgents, type StepResult } from "../../contracts/src/index.ts";
 import { STEP_LIMIT, joinOutcome, nextStep, type AgentNode, type Attempt, type Cursor, type Workflow } from "./workflow.ts";
-import { instructions, roleWorkflow, stageOf, verdict } from "./roles.ts";
+import { instructions, removalWorkflow, roleWorkflow, stageOf, verdict } from "./roles.ts";
 import { RunStore } from "./store.ts";
 
 /** Where a step's handoff goes: the next agent node, or a person when the run stops for one. */
@@ -24,15 +25,41 @@ export type Options = {
   /** Hands one step to the runner and answers its result; rejects when the runner never answers. */
   dispatch: (job: StepJob, signal: AbortSignal) => Promise<StepResult>;
   relay: Relay;
-  /** Stores a writing step's diff as an artifact of the change, which the room's review thread shows. */
-  saveDiff: (change: string, diff: Buffer, base: string) => Promise<{ artifact: string; sha256: string; bytes: number }>;
+  /**
+   * Stores a writing step's diff as an artifact of the change, which the room's review thread shows. A removal is stored
+   * without a room message, so nobody can ship it as the change's work.
+   */
+  saveDiff: (change: string, diff: Buffer, base: string, removal: boolean) => Promise<{ artifact: string; sha256: string; bytes: number }>;
   readDiff: (artifact: string) => Promise<Buffer>;
   title: (change: string) => Promise<string>;
+  /** Told of each removal test once it is stored. */
+  removalChecked: (change: string, check: Omit<RemovalCheck, "at">) => Promise<void>;
   durationMs?: number;
   stepMs?: number;
 };
 /** The handoff a step's relay refused to pass on, because its thread spent its budget. */
 export class BudgetSpent extends Error {}
+/**
+ * The relay of a removal run. One runs for every change on loan at every new commit, which would fill the room's bounded
+ * thread, so its handoffs stay in the run's own timeline.
+ */
+const quiet: Relay = {
+  open: async () => randomUUID(),
+  send: async (_from, _parent, targets) => targets.map((t) => ({ id: randomUUID(), recipient: t === "human" ? "human" : "agent:" + stageOf(t) })),
+};
+/** The lines a diff adds and removes, counted inside its hunks so that file headers never count. */
+export function lineCounts(diff: Buffer) {
+  let hunk = false,
+    added = 0,
+    removed = 0;
+  for (const line of diff.toString("latin1").split("\n")) {
+    if (line.startsWith("diff --git ")) hunk = false;
+    else if (line.startsWith("@@ ")) hunk = true;
+    else if (hunk && line[0] === "+") added++;
+    else if (hunk && line[0] === "-") removed++;
+  }
+  return { added, removed };
+}
 
 export class RunEngine {
   private active = new Map<string, AbortController>();
@@ -45,8 +72,8 @@ export class RunEngine {
     return this.options.store;
   }
   /** Starts a run of the four roles on a change, each with the agent chosen for it, from the runner's commit base. */
-  async start(change: string, agents: RoleAgents, actor: string, base: string) {
-    const graph = roleWorkflow(agents),
+  async start(change: string, agents: RoleAgents, actor: string, base: string, loan = false) {
+    const graph = roleWorkflow(agents, loan),
       id = randomUUID(),
       entry = graph.nodes.find((n) => n.id === graph.entry) as AgentNode;
     // Created before its thread opens, so a refused second run of a change leaves no message in the room.
@@ -55,6 +82,34 @@ export class RunEngine {
     await this.update(id, { handoffs: { [entry.id]: root } }, "handoff.opened", { node: entry.id, message: root });
     void this.execute(id).catch(() => {});
     return id;
+  }
+  /** Starts a test of a merged change's removal against the runner's commit head. diff and removal are as StepJob has them. */
+  async startRemoval(change: string, agents: RoleAgents, actor: string, head: string, feature: string, diff: NonNullable<Cursor["diff"]>, removal: NonNullable<Cursor["removal"]>) {
+    const graph = removalWorkflow(agents),
+      id = randomUUID();
+    await this.store.create(id, change, actor, graph, { status: "queued", nodeId: graph.entry, base: head, feature, diff, removal, handoffs: { [graph.entry]: randomUUID() } }, { agents, base: head, removal });
+    void this.execute(id).catch(() => {});
+    return id;
+  }
+  /** Stores how a removal fared: the one built with a change, or a removal run's as it ends. */
+  private async recordRemoval(id: string, state: RemovalCheck["state"], reason: string | null, made?: Cursor["diff"]) {
+    const { change, graph, cursor } = await this.store.run(id);
+    const later = graph.purpose === "removal",
+      diff = state === "passed" ? (made ?? cursor.diff) : undefined;
+    const check = {
+      run: id,
+      feature: cursor.feature ?? cursor.diff!.sha256,
+      head: later ? cursor.base : null,
+      state,
+      artifact: diff?.artifact ?? null,
+      sha256: diff?.sha256 ?? null,
+      ...(diff ? lineCounts(await this.options.readDiff(diff.artifact)) : { added: 0, removed: 0 }),
+      repairs: later ? (await this.store.events(id)).filter((e) => e.type === "attempt.started" && e.data.role === "builder").length : 0,
+      reason: reason?.slice(0, 1000) ?? null,
+    };
+    await this.store.recordRemoval(change, check);
+    await this.update(id, {}, "removal.checked", check);
+    await this.options.removalChecked(change, check);
   }
   /** Runs the engine left mid-step were lost with it; queued runs start again. */
   async recover() {
@@ -115,7 +170,7 @@ export class RunEngine {
    * whole budget: a branch's verdict already sits at depth 3 of the run's first thread, one hop short of the relay's depth
    * limit, so a reply there could never reach the checks again.
    */
-  private async repair(id: string, change: string, cursor: Cursor, join: string, to: AgentNode, repair: number, of: number) {
+  private async repair(id: string, change: string, cursor: Cursor, join: string, to: AgentNode, repair: number, of: number, relay: Relay) {
     const events = await this.store.events(id),
       failed = Object.entries(cursor.branchResults ?? {}).filter(([, result]) => result === "failure").map(([node]) => node);
     const verdicts = failed.map((node) => {
@@ -128,7 +183,7 @@ export class RunEngine {
       part = Math.max(0, Math.floor((1000 - heading.length) / Math.max(1, verdicts.length)) - 2);
     const text = [heading, ...verdicts.map((v) => `${v.node}: ${v.reply}`.slice(0, part))].join("\n").slice(0, 1000);
     const { actor } = await this.store.run(id);
-    const message = await this.options.relay.open(change, actor, to, text);
+    const message = await relay.open(change, actor, to, text);
     await this.update(id, {}, "repair.started", { node: to.id, label, repair, of, verdicts, message });
     await this.update(id, (c) => ({ handoffs: { ...c.handoffs, [to.id]: message } }), "handoff.sent", { from: join, to: to.id, message, recipient: "agent:" + stageOf(to), text });
   }
@@ -155,7 +210,9 @@ export class RunEngine {
         { node },
       );
     };
-    const title = await this.options.title(change);
+    const title = await this.options.title(change),
+      removing = graph.purpose === "removal",
+      relay = removing ? quiet : this.options.relay;
     const perform = async (node: AgentNode, branch: boolean) => {
       const before = await this.store.run(id);
       const number = 1 + (await this.store.events(id)).filter((e) => e.type === "attempt.started" && e.data.node === node.id).length;
@@ -178,6 +235,7 @@ export class RunEngine {
           prompt: instructions(node, title, typeof handoff === "string" ? handoff : undefined),
           base: before.cursor.base,
           diff,
+          removal: node.without ? { mode: "make", from: before.cursor.base } : before.cursor.removal,
           timeoutMs: Math.min(this.options.stepMs ?? 900000, Math.max(1000, deadline - Date.now())),
         });
         const result = await this.options.dispatch(job, ctrl.signal);
@@ -190,9 +248,16 @@ export class RunEngine {
             outcome = "failure";
             reply = "The builder changed no files.";
           } else {
-            const saved = await this.options.saveDiff(change, Buffer.from(result.diff, "base64"), before.cursor.base);
-            await this.update(id, { diff: saved }, "diff.saved", { node: node.id, ...saved });
+            const saved = await this.options.saveDiff(change, Buffer.from(result.diff, "base64"), before.cursor.base, removing);
+            await this.update(id, { diff: saved, removal: undefined }, "diff.saved", { node: node.id, ...saved });
           }
+        } else if (outcome === "success" && job.removal) {
+          const saved = result.diff ? await this.options.saveDiff(change, Buffer.from(result.diff, "base64"), before.cursor.base, true) : undefined;
+          if (node.without) {
+            if (!saved) throw Error("The runner answered without the change's removal");
+            await this.recordRemoval(id, "passed", null, saved);
+          } else if (saved) await this.update(id, { diff: saved, removal: undefined }, "diff.saved", { node: node.id, ...saved });
+          else await this.update(id, { gone: true, removal: undefined }, "removal.gone", { node: node.id });
         }
       } catch (e) {
         check();
@@ -200,11 +265,12 @@ export class RunEngine {
         reply = e instanceof Error ? e.message.slice(0, 1000) : "Step failed";
       }
       check();
+      if (node.without && outcome === "failure") await this.recordRemoval(id, "failed", reply);
       // The reply travels on as the next steps' handoff, or to a person where the run stops for one.
       const now = await this.store.run(id);
       const targets = branch ? (["human"] as Target[]) : this.targets(graph, now.cursor, node.id, outcome);
       const text = (reply.trim() || `${node.role} finished without a reply`).slice(0, 1000);
-      const sent = parent ? await this.options.relay.send(node, parent, targets, text) : [];
+      const sent = parent ? await relay.send(node, parent, targets, text) : [];
       const handoffs: Record<string, string> = {};
       for (const [i, target] of targets.entries()) {
         const message = sent[i];
@@ -232,6 +298,12 @@ export class RunEngine {
         await consume(node.id);
         if (node.kind === "end") {
           const status = c.lastFailed ? "failed" : "succeeded";
+          if (removing) {
+            const events = c.lastFailed ? await this.store.events(id) : [],
+              failed = events.findLast((e) => e.type === "attempt.finished" && e.data.outcome === "failure")?.data.node,
+              reason = events.findLast((e) => e.type === "handoff.sent" && e.data.from === failed)?.data.text;
+            await this.recordRemoval(id, c.lastFailed ? "failed" : c.gone ? "gone" : "passed", typeof reason === "string" ? reason : null);
+          }
           await this.update(id, { status }, "run." + status);
           break;
         }
@@ -256,16 +328,20 @@ export class RunEngine {
           const outcome = joinOutcome(c.branchResults),
             step = nextStep(graph, c.retryCounts, node.id, outcome)!,
             back = graph.nodes.find((n) => n.id === step.to);
-          const of = step.edge.maxRetries,
-            used = step.retryCounts["edge" + step.index] ?? 0;
-          if (of && step.counted && back?.kind === "agent") await this.repair(id, change, c, node.id, back, used, of);
+          // A removal run's first rework came from its tester, before any retry edge was taken.
+          const earlier = removing ? 1 : 0,
+            of = step.edge.maxRetries && step.edge.maxRetries + earlier,
+            used = (step.retryCounts["edge" + step.index] ?? 0) + earlier;
+          if (of && step.counted && back?.kind === "agent") await this.repair(id, change, c, node.id, back, used, of, relay);
           await this.route(id, graph, node.id, outcome, undefined, of ? { repair: used, of, ...(step.exhausted ? { exhausted: true } : {}) } : {});
           continue;
         }
         await perform(node, false);
       }
     } catch (e) {
-      await this.update(id, { status: "failed" }, "run.failed", { reason: String(e instanceof Error ? e.message : e).slice(-1024) }).catch(() => {});
+      const reason = String(e instanceof Error ? e.message : e).slice(-1024);
+      if (removing) await this.recordRemoval(id, "failed", reason).catch(() => {});
+      await this.update(id, { status: "failed" }, "run.failed", { reason }).catch(() => {});
     } finally {
       clearTimeout(timer);
       this.active.delete(id);
