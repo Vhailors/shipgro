@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
 import type { NextConfig } from "next";
 import { withSentryConfig } from "@sentry/nextjs/config";
+import { searchable } from "./app/site";
 
 function commit() {
   try {
@@ -19,12 +20,28 @@ const buildCommit = [process.env.VERCEL_GIT_COMMIT_SHA, process.env.SOURCE_COMMI
   (sha) => sha && /^[a-f0-9]{40}$/.test(sha),
 );
 
+// Next.js puts inline scripts and styles in pages built ahead of time, which cannot carry a per-request nonce.
+// Development also evaluates code and keeps a socket open for live reload.
+const development = process.env.NODE_ENV === "development";
+const contentSecurityPolicy = [
+  "default-src 'self'",
+  `script-src 'self' 'unsafe-inline'${development ? " 'unsafe-eval'" : ""}`,
+  "style-src 'self' 'unsafe-inline'",
+  "img-src 'self' data:",
+  `connect-src 'self'${development ? " ws:" : ""}`,
+  "object-src 'none'",
+  "base-uri 'none'",
+  "form-action 'self'",
+  "frame-ancestors 'none'",
+].join("; ");
+
 const nextConfig: NextConfig = {
   async headers() {
     return [
       {
         source: "/(.*)",
         headers: [
+          { key: "Content-Security-Policy", value: contentSecurityPolicy },
           { key: "Referrer-Policy", value: "no-referrer" },
           { key: "X-Content-Type-Options", value: "nosniff" },
           { key: "X-Frame-Options", value: "DENY" },
@@ -34,6 +51,11 @@ const nextConfig: NextConfig = {
           },
           ...(buildCommit ? [{ key: "X-Release-Sha", value: buildCommit }] : []),
         ],
+      },
+      // A header also keeps files that hold no meta tag, such as the share image, out of search.
+      {
+        source: searchable() ? "/projects/(.*)" : "/(.*)",
+        headers: [{ key: "X-Robots-Tag", value: "noindex, nofollow" }],
       },
     ];
   },

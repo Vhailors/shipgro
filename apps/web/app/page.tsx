@@ -7,6 +7,39 @@ import { PlayControls, RelayNext, RelayPlayer, RelayProvider, RelayStage } from 
 import { Reveal } from "./worlds/Reveal";
 import { Brand, displayName, sourceUrl } from "./worlds/Brand";
 import { Homecoming } from "./worlds/Homecoming";
+import { SiteFooter } from "./worlds/SiteFooter";
+import { description, maker, pageMetadata, siteUrl } from "./site";
+
+export const metadata = pageMetadata("/", `${displayName()}: follow one change from code to release`, description);
+
+/** Schema.org facts for search and answer engines, or null until the site has an address. */
+function structuredData(name: string, source: string | null) {
+  const site = siteUrl();
+  if (!site) return null;
+  const publisher = { "@id": `${maker.url}/#organization` };
+  const app = { "@id": `${site}/#software` };
+  return JSON.stringify({
+    "@context": "https://schema.org",
+    "@graph": [
+      { "@type": "Organization", ...publisher, name: maker.name, url: maker.url },
+      { "@type": "WebSite", "@id": `${site}/#website`, name, url: `${site}/`, description, inLanguage: "en", about: app, publisher },
+      {
+        "@type": "SoftwareApplication",
+        ...app,
+        name,
+        description,
+        url: `${site}/`,
+        image: `${site}/share.png`,
+        applicationCategory: "DeveloperApplication",
+        operatingSystem: "Linux",
+        isAccessibleForFree: true,
+        license: "https://www.gnu.org/licenses/agpl-3.0.html",
+        ...(source ? { sameAs: source } : {}),
+        publisher,
+      },
+    ],
+  }).replaceAll("<", "\\u003c");
+}
 
 const row = (className: string, cell: (w: World) => ReactNode) => (
   <div className={"row3 " + className}>
@@ -108,7 +141,10 @@ function ResultsTicket() {
 export default function Home() {
   const name = displayName();
   const source = sourceUrl();
+  const facts = structuredData(name, source);
   return (
+    <>
+    {facts && <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: facts }} />}
     <main className="site">
       <h1 className="sr-only">
         {name}: make it, ship it, grow it. One change, followed through three
@@ -337,5 +373,7 @@ export default function Home() {
         </RelayProvider>
       </Split>
     </main>
+    <SiteFooter />
+    </>
   );
 }

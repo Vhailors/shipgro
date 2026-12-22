@@ -1,11 +1,17 @@
+import type { Metadata } from "next";
 import type { ReactNode } from "react";
 import "./worlds/worlds.css";
 import { worldCss } from "./worlds/theme";
 import { displayName } from "./worlds/Brand";
+import { description, searchable, shareImage, siteUrl } from "./site";
 
-export const metadata = {
+const site = siteUrl();
+export const metadata: Metadata = {
+  ...(site ? { metadataBase: new URL(site) } : {}),
   title: `${displayName()} · Private preview`,
-  robots: { index: false, follow: false },
+  description,
+  twitter: { card: "summary_large_image", images: [shareImage] },
+  robots: searchable() ? undefined : { index: false, follow: false },
 };
 export default function Layout({ children }: { children: ReactNode }) {
   return (

@@ -132,6 +132,18 @@ PUBLIC_LINK_ORIGIN=https://example.trycloudflare.com COMPOSE_PROFILES=live npm r
 
 Point the GitHub App's webhook at `<PUBLIC_LINK_ORIGIN>/hooks/github`. A quick tunnel gets a new address when it restarts: set the new one and run the command again, which recreates the API, and update the webhook. Recreating the API voids visit forms opened in the last five minutes. Links made before the restart keep the old address and stop working: a posted campaign's visit link stays as posted, and a published receipt keeps its old URL until you revoke it and publish it again. The tunnel's operator terminates TLS, so it sees the hook, visit and receipt requests. Stop the tunnel to close the paths; without `PUBLIC_LINK_ORIGIN` and the profile the installation runs as before.
 
+## Public website
+
+These settings tell the web app's public pages about your deployment. Set them before `next build`, which writes the pages.
+
+- `SITE_URL`: the site's https address. The canonical links, sitemap, `robots.txt`, `llms.txt`, share image and structured data all use it, so a new domain is this one change and a rebuild. Without it those addresses are left out.
+- `SITE_OPERATOR`: who runs the site, as lines separated by `|` with the name first, such as `Example Ltd|1 Example Street|Example City`.
+- `SITE_CONTACT`: the operator's email address. `/privacy` and `/terms` exist only when both this and `SITE_OPERATOR` are set. Read both texts before you publish them: they describe this website as shipped, and are no legal advice.
+
+Search engines are told not to list the site until `SITE_URL` names a domain of your own; an address ending in `.vercel.app` stays hidden. Project rooms and the sample task are never listed.
+
+The footer and the structured data name Raijuna as the maker and publisher. If you publish a changed copy, set `maker` in `apps/web/app/site.ts` to yourself.
+
 ## Error reporting
 
 The web app, API, worker and runner can report errors to a Sentry project of your own. Nothing is sent unless `SENTRY_DSN` holds that project's client address and `SENTRY_ENVIRONMENT` is `production` or `preview` (on Vercel, `VERCEL_ENV` stands in); a local preview, a self-hosted copy without `SENTRY_DSN` or a test run sends nothing. Set both on each deployed service, and on the web app before `next build`, since the browser bundle reads them at build time. Each event carries the release from `SENTRY_RELEASE`, falling back to the commit when Git is available, and an `app` tag naming the service.
