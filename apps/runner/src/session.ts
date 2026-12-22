@@ -535,6 +535,44 @@ export class PairedRunner implements TerminalAdapter {
     }
   }
   /**
+   * Prepares a removal step's worktree: merges the change's removal into it as a tree merge, so later work beside,
+   * around or on top of the change is kept, and answers the removal as it fits there. Conflicts stay marked in the files
+   * for a writing step to settle. It runs Git alone, never the project's code, and needs Git 2.45 or later, whose
+   * merge-tree takes plain trees.
+   */
+  private async takeOut(tree: string, base: string, diff: Buffer, removal: NonNullable<StepJob["removal"]>): Promise<{ diff: Buffer; conflicts: string[] }> {
+    const index = tree + ".index",
+      patch = tree + ".patch";
+    const git = async (args: string[], env: Record<string, string> = {}) =>
+      (await exec("/usr/bin/git", ["-c", "core.hooksPath=/dev/null", "-C", tree, ...args], { env: { ...clean, ...env }, timeout: 30000, maxBuffer: 1 << 20 })).stdout.trim();
+    try {
+      const own = { GIT_INDEX_FILE: index };
+      await writeFile(patch, diff, { mode: 0o600 });
+      await git(["read-tree", removal.from], own);
+      await git(["apply", "--cached", "--binary", "--whitespace=nowarn", patch], own);
+      const patched = await git(["write-tree"], own),
+        from = await git(["rev-parse", removal.from + "^{tree}"]),
+        [before, after] = removal.mode === "refit" ? [from, patched] : [patched, from],
+        onto = removal.mode === "make" ? patched : await git(["rev-parse", base + "^{tree}"]);
+      const merged = await git(["merge-tree", "--write-tree", "--name-only", "--no-messages", "--merge-base=" + before, onto, after]).catch((e: { code?: unknown; stdout?: string }) => {
+        // Status 1 is a merge with conflicts, whose tree still holds both sides; any other status made no tree.
+        if (e.code !== 1 || !e.stdout) throw e;
+        return e.stdout.trim();
+      });
+      const [result, ...conflicts] = merged.split("\n");
+      await git(["read-tree", "--reset", "-u", result!]);
+      const fitted = await collect(
+        spawn("/usr/bin/git", ["-C", tree, "diff", "--binary", "--no-color", "--no-ext-diff", "--no-textconv", "--no-renames", onto, result!], { env: clean, stdio: ["ignore", "pipe", "ignore"], timeout: 30000 }),
+        MAX_DIFF_BYTES,
+      );
+      if (!fitted) throw new Refusal("too-large");
+      return { diff: fitted, conflicts };
+    } finally {
+      await rm(index, { force: true });
+      await rm(patch, { force: true });
+    }
+  }
+  /**
    * Runs one engine step in a sandbox of its own: a worktree at the run's base with the run's diff applied, mounted
    * read-only into a container on an internal network whose only exit is an egress proxy admitting the agent's one model
    * host. The agent reads its prompt on standard input. A writing step's work area leaves only as a redacted diff, and
@@ -556,7 +594,16 @@ export class PairedRunner implements TerminalAdapter {
     try {
       await writeFile(join(this.root, id + ".step"), job.id, { mode: 0o600 });
       await this.git("worktree", "add", "--detach", tree, job.base);
-      if (job.diff) {
+      let removal: Buffer | undefined;
+      if (job.removal) {
+        const out = await this.takeOut(tree, job.base, Buffer.from(job.diff ?? "", "base64"), job.removal);
+        if (job.access === "read") {
+          if (out.conflicts.length)
+            return { id: job.id, outcome: "failure", reply: `The removal no longer fits ${job.base.slice(0, 7)}: later changes touched the same lines in ${out.conflicts.join(", ")}`.slice(0, 1000) };
+          if (!out.diff.length) return { id: job.id, outcome: "success", reply: `Nothing of this change is left at ${job.base.slice(0, 7)}` };
+          removal = out.diff;
+        }
+      } else if (job.diff) {
         const patch = join(this.root, id + ".patch");
         await writeFile(patch, Buffer.from(job.diff, "base64"), { mode: 0o600 });
         try {
@@ -665,7 +712,7 @@ export class PairedRunner implements TerminalAdapter {
         receipt,
         outcome: outcome.settled && !refusal ? "success" : "failure",
         reply: (refusal ?? reply).slice(0, 4000),
-        diff: saved?.diff.toString("base64"),
+        diff: (saved?.diff ?? removal)?.toString("base64"),
       };
     } finally {
       await this.removeSession(id);
@@ -862,12 +909,23 @@ export async function serve() {
       () => undefined,
     );
   let head: string | undefined,
-    headRead = 0;
+    headRead = 0,
+    merges: string[] = [],
+    holds: string[] = [],
+    compared = "";
   for (;;) {
     try {
       // The commit new engine runs start from: the repository's HEAD, read again at most every five seconds.
       if (Date.now() - headRead > 5000) [head, headRead] = [await runner.git("rev-parse", "HEAD").catch(() => head), Date.now()];
-      const { token, inbox, steps } = await post("poll", { roster, slots: runner.freeSlots, head });
+      // Which of the merged changes the API asks after are in that commit: a clone may not have pulled a merge yet.
+      if (compared !== [head, ...merges].join()) {
+        const at = head;
+        holds = [];
+        if (at) for (const merge of merges) if (await runner.git("merge-base", "--is-ancestor", merge, at).then(() => true, () => false)) holds.push(merge);
+        compared = [head, ...merges].join();
+      }
+      const { token, inbox, steps, merges: asked } = await post("poll", { roster, slots: runner.freeSlots, head, holds });
+      merges = asked ?? [];
       // Steps run beside the poll loop, each answering on its own once its sandbox is gone.
       for (const job of (steps ?? []) as StepJob[])
         void runner.step(job).then(

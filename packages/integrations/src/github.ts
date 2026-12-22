@@ -52,14 +52,14 @@ export type Pull = {number:number; url:string; state:'draft'|'open'|'closed'|'me
 export type ShipTarget = {app:string; key:string; installation:number; repository:number; api:string; git:string};
 /** The branch a change ships on: one per change, never a repository's default branch. */
 export const shipBranch = (change:string) => 'shipgro/' + z.uuid().parse(change);
-const progressItem=z.object({number:numeric, state:z.enum(['open','closed']), draft:z.boolean().optional(), merged_at:z.string().nullable().optional(), head:z.object({sha})});
+const progressItem=z.object({number:numeric, state:z.enum(['open','closed']), draft:z.boolean().optional(), merged_at:z.string().nullable().optional(), merge_commit_sha:sha.nullable().optional(), head:z.object({sha})});
 // A pull request's page is HTTPS, except on a Git server on this machine, such as the demo's (apps/demo/src/forge.ts).
 const pageUrl=z.string().url().refine(u=>u.startsWith('https://') || /^http:\/\/(?:localhost|127\.0\.0\.1)(?::\d+)?\//.test(u));
 const pullItem=progressItem.extend({html_url:pageUrl, head:z.object({ref:z.string(), sha}), base:z.object({ref:z.string()})});
-/** A pull request's number, state and head, from a webhook delivery or a read of it. */
+/** A pull request's number, state, head and, once merged, the commit it landed as, from a webhook delivery or a read of it. */
 export function pullProgress(item:unknown){
   const p=progressItem.parse(item);
-  return {number:p.number, head:p.head.sha, state:(p.merged_at?'merged':p.state==='closed'?'closed':p.draft?'draft':'open') as Pull['state']};
+  return {number:p.number, head:p.head.sha, merged:p.merged_at?p.merge_commit_sha??null:null, state:(p.merged_at?'merged':p.state==='closed'?'closed':p.draft?'draft':'open') as Pull['state']};
 }
 export function pullState(item:unknown):Pull{
   const p=pullItem.parse(item);

@@ -26,7 +26,7 @@ import {
   newRoom,
   Stage,
   TerminalOp,
-  TerminalView, PhoneItem, PhoneCommand, RunnerRoster, ShipPull, RoleAgents, ROSTER_NAME, StepJob, StepResult, MonitorCommand } from "@loop/contracts";
+  TerminalView, PhoneItem, PhoneCommand, RunnerRoster, ShipPull, RoleAgents, ROSTER_NAME, StepJob, StepResult, MonitorCommand, Loan, LoanedChange, type RemovalCheck } from "@loop/contracts";
 import { cancelMonitor, listMonitors, monitorPlan, monitorSchema, nextNight, scheduleMonitor } from "../../../packages/tend/src/monitors.ts";
 import { RunEngine } from "../../../packages/engine/src/engine.ts";
 import { ActiveRun, RunStore } from "../../../packages/engine/src/store.ts";
@@ -219,12 +219,16 @@ async function tendSchema() {
 }
 let shipReady: Promise<unknown> | undefined;
 async function shipSchema() {
-  await (shipReady ??= db`create table if not exists ship_pulls(tenant uuid not null,project uuid not null,change uuid not null,artifact uuid not null,sha256 text not null,base text not null,actor text not null,approved_at timestamptz not null,installation bigint not null,repository bigint not null,branch text not null,number int,url text,state text,head text,updated_at timestamptz not null default now(),primary key(tenant,project,change),foreign key(tenant,project,change) references changes(tenant_id,project_id,id) on delete cascade)`.catch(
-    (e) => {
-      shipReady = undefined;
-      throw e;
-    },
-  ));
+  await (shipReady ??= db.begin(async (sql) => {
+    // Applying it again raises an "already exists, skipping" notice per statement, which the client would print.
+    await sql`set local client_min_messages = warning`;
+    await sql`create table if not exists ship_pulls(tenant uuid not null,project uuid not null,change uuid not null,artifact uuid not null,sha256 text not null,base text not null,actor text not null,approved_at timestamptz not null,installation bigint not null,repository bigint not null,branch text not null,number int,url text,state text,head text,updated_at timestamptz not null default now(),primary key(tenant,project,change),foreign key(tenant,project,change) references changes(tenant_id,project_id,id) on delete cascade)`;
+    // The commit a merged pull request landed as.
+    await sql`alter table ship_pulls add column if not exists merged text`;
+  }).catch((e) => {
+    shipReady = undefined;
+    throw e;
+  }));
 }
 /**
  * The one repository a project's changes ship to: the GitHub App installation and repository Tend is configured
@@ -273,6 +277,10 @@ async function ship(tenant: string, project: string, actor: string, role: z.infe
     // The token is limited to contents and pull requests, and GitHub refuses workflow changes without the workflows
     // permission, so such a diff is refused before it binds its change.
     if (touchesWorkflows(diff)) throw new Failure(422, "workflows");
+    // A change on loan ships only as the diff whose removal passed the same checks, so it can always be returned.
+    const [promised] = await db`select 1 from timeline where tenant_id=${tenant} and project_id=${project} and subject_id=${cmd.change} and body ? 'loan'`;
+    if (promised && !(await runStore(tenant, project).removals()).get(cmd.change)?.some((r) => r.head === null && r.state === "passed" && r.feature === cmd.sha256))
+      throw new Failure(409, "no-removal");
     const approval = await db.begin(async (sql) => {
       const [row] = await sql`select * from ship_pulls where tenant=${tenant} and project=${project} and change=${cmd.change} for update`;
       if (row) {
@@ -428,7 +436,7 @@ async function githubHook(req: IncomingMessage, res: ServerResponse) {
     if (source.kind === "change") {
       await shipSchema();
       const pull = pullProgress(item);
-      await sql`update ship_pulls set state=${pull.state},head=${pull.head},updated_at=now()
+      await sql`update ship_pulls set state=${pull.state},head=${pull.head},merged=coalesce(${pull.merged},merged),updated_at=now()
         where installation=${installation} and repository=${repository} and number=${pull.number}`;
     }
   });
@@ -954,6 +962,86 @@ const stepQueue: Waiting[] = [],
   stepsOut = new Map<string, Waiting & { timer: NodeJS.Timeout }>();
 let runnerHead: string | undefined;
 let engine: RunEngine | undefined;
+let runs: RunStore | undefined;
+/** The engine's records of one project; the last project's store is kept, since each one checks its tables once. */
+function runStore(tenant: string, project: string) {
+  return runs?.tenant === tenant && runs.project === project ? runs : (runs = new RunStore(db, tenant, project));
+}
+let removalsAt = 0,
+  removalsBusy = false,
+  /** The commits merged changes on loan landed as, whose removal the runner's commit has not tested yet. */
+  mergesAsked: string[] = [];
+/**
+ * Tests the removals of the paired project's merged changes on loan against the runner's commit, one at a time, so they
+ * never crowd out the runs that build changes. Every commit the runner moves to is tested once for each change; when
+ * several merges land between two tests, the newest commit stands for them all. holds are the merges that commit contains.
+ */
+async function keepRemovals(tenant: string, project: string, head: string, holds: string[]) {
+  if (removalsBusy || Date.now() - removalsAt < 2000) return;
+  removalsBusy = true;
+  try {
+    await shipSchema();
+    const store = runStore(tenant, project),
+      checks = await store.removals();
+    const loans = await db`select p.change,p.actor,p.artifact,p.sha256,p.base,p.merged from ship_pulls p
+      join timeline t on (t.tenant_id,t.project_id,t.subject_id)=(p.tenant,p.project,p.change)
+      where p.tenant=${tenant} and p.project=${project} and p.state='merged' and p.merged is not null and t.body ? 'loan' order by p.approved_at`;
+    const due = loans.filter((l) => !checks.get(l.change)?.some((r) => r.state === "gone" || r.head === head));
+    mergesAsked = due.slice(0, 32).map((l) => l.merged);
+    const next = due.find((l) => holds.includes(l.merged));
+    if (!next || (await store.removalRunning())) return;
+    const passed = checks.get(next.change)?.findLast((r) => r.state === "passed" && r.feature === next.sha256);
+    if (!passed) return;
+    const { agents } = z.object({ agents: RoleAgents }).parse((await store.events(passed.run))[0]!.data);
+    const feature = await storedDiff(tenant, project, next.artifact);
+    await projectEngine(tenant, project).startRemoval(
+      next.change, agents, next.actor, head, next.sha256,
+      passed.head ? { artifact: passed.artifact!, sha256: passed.sha256!, bytes: (await storedDiff(tenant, project, passed.artifact!)).length } : { artifact: next.artifact, sha256: next.sha256, bytes: feature.length },
+      passed.head ? { mode: "refit", from: passed.head } : { mode: "undo", from: next.base },
+    );
+  } catch (e) {
+    // The change's own run is still open; the next poll tries again.
+    if (!(e instanceof ActiveRun)) throw e;
+  } finally {
+    removalsBusy = false;
+    removalsAt = Date.now();
+  }
+}
+async function storedDiff(tenant: string, project: string, artifact: string) {
+  const [row] = await db`select object from artifacts where tenant_id=${tenant} and project_id=${project} and id=${artifact}`;
+  if (!row) throw Error("The run's saved diff is gone");
+  const obj = await s3.send(new GetObjectCommand({ Bucket: "evidence", Key: row.object ?? `${tenant}/${project}/${artifact}` }));
+  return Buffer.from(await obj.Body!.transformToByteArray());
+}
+/** Stores a removal without a room message, kept 30 days past the change's due date so it is there to be used. */
+async function storeRemoval(tenant: string, project: string, change: string, diff: Buffer) {
+  const artifact = randomUUID(),
+    object = `${tenant}/${project}/${artifact}/${randomUUID()}`;
+  await s3.send(new PutObjectCommand({ Bucket: "evidence", Key: object, Body: diff, ContentType: "text/x-diff" }), { abortSignal: AbortSignal.timeout(20000) });
+  await db`insert into artifacts(tenant_id,project_id,id,subject_id,object,expires_at)
+    select ${tenant},${project},${artifact},${change},${object},greatest(now(),(body#>>'{loan,due}')::date)+interval '30 days'
+    from timeline where tenant_id=${tenant} and project_id=${project} and subject_id=${change}`;
+  return artifact;
+}
+/** Tells the room's review thread when a removal stops working, once until it works again. */
+async function removalChecked(tenant: string, project: string, change: string, check: Omit<RemovalCheck, "at">) {
+  if (check.state !== "failed") return;
+  const earlier = (await runStore(tenant, project).removals()).get(change)?.filter((r) => r.run !== check.run && r.feature === check.feature).at(-1);
+  if (earlier?.state === "failed") return;
+  await roomSchema();
+  await db.begin(async (sql) => {
+    await sql`select id from projects where tenant_id=${tenant} and id=${project} for update`;
+    const [row] = await sql`select snapshot from project_rooms where tenant_id=${tenant} and project_id=${project}`;
+    const [named] = await sql`select title from changes where tenant_id=${tenant} and project_id=${project} and id=${change}`;
+    const room = row ? RoomSnapshot.parse(row.snapshot) : newRoom("human");
+    if (!named || room.messages.length >= 2000) return;
+    room.messages.push({
+      id: randomUUID(), task: "review", channel: "review", actor: "agent:check", actorKind: "agent", depth: 0, remaining: 0, cancelled: false, recipient: "human",
+      text: `${check.head ? `${named.title} can no longer be taken out cleanly at ${check.head.slice(0, 7)}` : `${named.title} cannot ship on loan: its removal did not pass`}: ${check.reason ?? "no reason given"}`.slice(0, 1000),
+    });
+    await sql`insert into project_rooms values(${tenant},${project},${sql.json(JSON.parse(JSON.stringify(room)))}) on conflict(tenant_id,project_id) do update set snapshot=excluded.snapshot`;
+  });
+}
 function dispatchStep(job: StepJob, signal: AbortSignal) {
   return new Promise<StepResult>((ok, fail) => {
     const waiting: Waiting = { job, ok, fail };
@@ -998,7 +1086,7 @@ async function relayMessage(tenant: string, project: string, actor: string, role
 }
 function projectEngine(tenant: string, project: string) {
   return (engine ??= new RunEngine({
-    store: new RunStore(db, tenant, project),
+    store: runStore(tenant, project),
     dispatch: dispatchStep,
     relay: {
       open: async (change, actor, to, text) =>
@@ -1024,16 +1112,12 @@ function projectEngine(tenant: string, project: string) {
         return sent;
       },
     },
-    async saveDiff(change, diff, base) {
-      const artifact = await storeDiff({ tenant, project, task: "implement" }, change, diff, randomUUID(), base);
+    async saveDiff(change, diff, base, removal) {
+      const artifact = removal ? await storeRemoval(tenant, project, change, diff) : await storeDiff({ tenant, project, task: "implement" }, change, diff, randomUUID(), base);
       return { artifact, sha256: createHash("sha256").update(diff).digest("hex"), bytes: diff.length };
     },
-    async readDiff(artifact) {
-      const [row] = await db`select object from artifacts where tenant_id=${tenant} and project_id=${project} and id=${artifact}`;
-      if (!row) throw Error("The run's saved diff is gone");
-      const obj = await s3.send(new GetObjectCommand({ Bucket: "evidence", Key: row.object ?? `${tenant}/${project}/${artifact}` }));
-      return Buffer.from(await obj.Body!.transformToByteArray());
-    },
+    readDiff: (artifact) => storedDiff(tenant, project, artifact),
+    removalChecked: (change, check) => removalChecked(tenant, project, change, check),
     async title(change) {
       // A change proposed from an incident carries Tend's evidence brief to the planner beside its title.
       const [row] = await db`select c.title,t.body->>'brief' as brief from changes c
@@ -1154,7 +1238,7 @@ async function handle(req: IncomingMessage, res: ServerResponse, door = false) {
       if (!paired(pair[1]!, pair[2]!) || !runnerAuth(req)) deny(403);
       if (pair[3] === "poll") {
         const report = z
-          .object({ roster: RunnerRoster.optional(), slots: z.number().int().min(0).max(256).optional(), head: z.string().regex(/^[a-f0-9]{40}$/).optional() })
+          .object({ roster: RunnerRoster.optional(), slots: z.number().int().min(0).max(256).optional(), head: z.string().regex(/^[a-f0-9]{40}$/).optional(), holds: z.array(z.string().regex(/^[a-f0-9]{40}$/)).max(32).optional() })
           .parse(await body(req));
         runnerRoster = report.roster ?? null;
         runnerHead = report.head;
@@ -1176,11 +1260,13 @@ async function handle(req: IncomingMessage, res: ServerResponse, door = false) {
               .slice(-8) ?? [],
           ]),
         );
+        if (report.head) void keepRemovals(pair[1]!, pair[2]!, report.head, report.holds ?? []).catch(captureException);
         const id = pending.shift();
         return json(res, {
           token: id ? delivery.get(id)?.token : undefined,
           inbox,
           steps: takeSteps(report.slots ?? 0),
+          merges: mergesAsked,
         });
       }
       if (pair[3] === "diff") {
@@ -1668,12 +1754,21 @@ async function handle(req: IncomingMessage, res: ServerResponse, door = false) {
       // Each role's agent must be one the runner qualified in its sandbox.
       for (const agent of Object.values(start.agents))
         if (runnerRoster?.[ROSTER_NAME[agent]] !== "supported") throw new Failure(422, "unsupported-agent");
-      const [change] = await db`select 1 from changes where tenant_id=${tenant} and project_id=${project} and id=${start.change}`;
-      if (!change) deny(404);
-      const id = await runs.start(start.change, start.agents, actor, runnerHead!).catch((e) => {
+      const [change] = await db`select body ? 'loan' as loan from timeline where tenant_id=${tenant} and project_id=${project} and subject_id=${start.change}`;
+      if (!change) throw new Failure(404);
+      const id = await runs.start(start.change, start.agents, actor, runnerHead!, change.loan).catch((e) => {
         throw e instanceof ActiveRun ? new Failure(409, "active-run") : e;
       });
       return json(res, { id });
+    }
+    // Every change on loan with the tests of its removal; the newest passed one names the diff that takes it out.
+    if (route === "loans" && !tail.length && req.method === "GET") {
+      await membership(db);
+      const checks = await runStore(tenant!, project!).removals();
+      const loans = await db`select c.id,c.title,t.body->'loan' as loan from changes c
+        join timeline t on (t.tenant_id,t.project_id,t.subject_id)=(c.tenant_id,c.project_id,c.id)
+        where c.tenant_id=${tenant} and c.project_id=${project} and t.body ? 'loan' order by t.seq desc`;
+      return json(res, loans.map((l) => LoanedChange.parse({ change: l.id, title: l.title, loan: l.loan, checks: checks.get(l.id) ?? [] })));
     }
     if (route === "ship" && !tail.length && ["GET", "POST"].includes(req.method ?? "")) {
       const role = await membership(db);
@@ -1740,6 +1835,8 @@ async function handle(req: IncomingMessage, res: ServerResponse, door = false) {
           if (!existing.same) deny(409);
           return Event.parse(existing.event);
         }
+        // Checked after the replay above, so repeating a command still answers once its due date has passed.
+        if (command.loan && Date.parse(command.loan.due) <= Date.now()) throw new Failure(400, "due-passed");
         const [{ seq }] =
           await sql`select coalesce(max(seq),0)::int+1 as seq from timeline where tenant_id=${tenant} and project_id=${project}`;
         if (seq > p.change_limit) deny(429);
@@ -1802,12 +1899,12 @@ async function handle(req: IncomingMessage, res: ServerResponse, door = false) {
     }
     if (route === "changes" && tail.length <= 1) {
       const change = tail.length ? Id.parse(tail[0]) : null;
-      const changes = await db`select c.id,c.title,(r.event_id is not null) as delivered,t.body->'origin' as origin,t.body->>'brief' as brief
+      const changes = await db`select c.id,c.title,(r.event_id is not null) as delivered,t.body->'origin' as origin,t.body->>'brief' as brief,t.body->'loan' as loan
         from changes c join timeline t on (t.tenant_id,t.project_id,t.subject_id)=(c.tenant_id,c.project_id,c.id)
         left join receipts r on r.event_id=t.id
         where c.tenant_id=${tenant} and c.project_id=${project} ${change ? db`and c.id=${change}` : db``}
         order by t.seq desc`;
-      const summaries = changes.map(({ id, title, delivered, origin, brief }) => ({ id, title, delivered, origin: origin ?? undefined, brief: brief ?? undefined }));
+      const summaries = changes.map(({ id, title, delivered, origin, brief, loan }) => ({ id, title, delivered, origin: origin ?? undefined, brief: brief ?? undefined, loan: loan ?? undefined }));
       if (change && !summaries.length) deny(404);
       return json(res, change ? summaries[0] : summaries);
     }

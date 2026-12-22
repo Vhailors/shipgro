@@ -1,6 +1,17 @@
 import { z } from "zod";
 export const Id = z.uuid();
 export const Role = z.enum(["owner", "operator", "reviewer", "viewer"]);
+/**
+ * What a change on loan promises: its measure reaches at least target by the due date. missed is what the owner is asked
+ * to do when it does not; nothing is ever returned without their approval.
+ */
+export const Loan = z.strictObject({
+  measure: z.string().trim().min(1).max(200),
+  target: z.number().nonnegative(),
+  due: z.iso.date(),
+  missed: z.enum(["return", "extend"]),
+});
+export type Loan = z.infer<typeof Loan>;
 export const Command = z.strictObject({
   id: Id,
   type: z.literal("change.create"),
@@ -16,6 +27,7 @@ export const Command = z.strictObject({
       }),
     ])
     .optional(),
+  loan: Loan.optional(),
 });
 export const Event = z.strictObject({
   id: Id,
@@ -40,6 +52,7 @@ export const ProjectChange = ChangeSummary.extend({
   origin: Command.shape.origin,
   /** Tend's evidence for a change proposed from an incident, written by the API when the change starts. */
   brief: z.string().optional(),
+  loan: Loan.optional(),
 });
 export type ProjectChange = z.infer<typeof ProjectChange>;
 const Evidence = z.strictObject({
@@ -291,6 +304,14 @@ export const StepJob = z.strictObject({
   base: sha,
   /** The diff earlier steps saved, base64, applied to base before the agent starts. */
   diff: z.string().max(Math.ceil((MAX_DIFF_BYTES * 4) / 3) + 4).optional(),
+  /**
+   * Set when the step works on the project without the change. The runner merges the change's removal into the step's
+   * starting files and answers with the removal as it fits there.
+   * - make: diff is the change, built on base; the step starts from base with the change taken out again.
+   * - undo: diff is the change, built on from; its reverse is merged into base.
+   * - refit: diff is the removal as it last fitted from; it is merged into base.
+   */
+  removal: z.strictObject({ mode: z.enum(["make", "undo", "refit"]), from: sha }).optional(),
   timeoutMs: z.number().int().min(1000).max(1800000),
 });
 export type StepJob = z.infer<typeof StepJob>;
@@ -323,6 +344,34 @@ export const StepResult = z.strictObject({
   outcome: z.enum(["success", "failure"]),
   /** The agent's final reply with credential values removed, or why the step failed. */
   reply: z.string().max(4000),
+  /**
+   * What a writing step changed, or the removal a reading step ran with. A successful removal step without one found
+   * nothing left to take out.
+   */
   diff: z.string().optional(),
 });
 export type StepResult = z.infer<typeof StepResult>;
+/**
+ * One test of a change's removal: with the build it belongs to (head null), or against a later commit. passed names the
+ * removal diff that fitted there; gone means that commit no longer holds the change.
+ */
+export const RemovalCheck = z.strictObject({
+  run: Id,
+  /** The SHA-256 of the change's own diff. */
+  feature: z.string(),
+  head: sha.nullable(),
+  state: z.enum(["passed", "failed", "gone"]),
+  artifact: Id.nullable(),
+  sha256: z.string().nullable(),
+  /** Lines the removal adds back and takes out. */
+  added: z.number().int(),
+  removed: z.number().int(),
+  /** How many times a builder had to rework the removal before this result. */
+  repairs: z.number().int(),
+  reason: z.string().nullable(),
+  at: z.iso.datetime(),
+});
+export type RemovalCheck = z.infer<typeof RemovalCheck>;
+/** A change on loan with every test of its removal, oldest first. */
+export const LoanedChange = z.strictObject({ change: Id, title: z.string(), loan: Loan, checks: z.array(RemovalCheck) });
+export type LoanedChange = z.infer<typeof LoanedChange>;

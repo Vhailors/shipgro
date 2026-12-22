@@ -106,6 +106,12 @@ Source: OR-1 and the website's Build claim of a planner, builder, reviewer and t
 
 Acceptance: with scripted stand-ins for Codex and Claude Code, a run whose tester fails the first build sends the tester's reply to the builder in a new room thread headed Repair 1 of 2; the builder's repaired diff is saved as a second artifact with its own receipt, the reviewer and tester pass it and the run waits at its gate. A run whose tester never passes repairs twice, never reaches the gate and ends failed. `npm run demo` shows one repair. The end-to-end contract covers each step.
 
+### PR-16. Keep the removal of a change on loan working
+
+Source: the owner-approved plan to give a feature a promise and a return date. A change MAY be created on loan, with one measure, one target number, a due date in the future and what its owner is asked to do when it misses, return or extend. The engine run of such a change MUST also test the project with the change taken out again, and MUST NOT reach its gate unless that passes. Ship it MUST refuse a change on loan whose diff has no passed removal. Once the change is merged, the engine MUST test its removal at every commit the runner moves to that contains it, MUST keep later work, and MUST send a removal that no longer fits to the builder at most twice. Every test MUST be recorded with its commit, result and removal hash, and the first failure after a pass MUST reach the room's review thread. Nothing MAY be removed without an owner or operator approving that exact removal; this version offers no such approval yet. The boundary is ADR 0009.
+
+Acceptance: `npm run demo` ships and merges a change on loan, then merges two later changes; after each merge the removal still applies and passes the site's checks. A third change rewords the line the first one added; the builder reworks the removal once and it passes again. The demo ends by printing the diff that returns the change, which Git confirms applies to the newest commit.
+
 ## Non-functional requirements
 
 - Local preview setup uses pinned Compose images and locked dependencies.
