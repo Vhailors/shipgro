@@ -140,7 +140,7 @@ services:
       - ./package.json:/app/package.json:ro
       - modules:/app/node_modules
     command: sh -ec 'cd apps/web && ../../node_modules/.bin/next build --webpack && exec ../../node_modules/.bin/next start -H 0.0.0.0'
-    environment: {ROOM_API: 'http://api:8080', NEXT_TELEMETRY_DISABLED: '1', SOURCE_COMMIT: '${SOURCE_COMMIT:-}', SOURCE_URL: '${SOURCE_URL:-}'}
+    environment: {ROOM_API: 'http://api:8080', NEXT_TELEMETRY_DISABLED: '1', SOURCE_COMMIT: '${SOURCE_COMMIT:-}', SOURCE_URL: '${SOURCE_URL:-}', SITE_URL: '${SITE_URL:-}', SITE_OPERATOR: '${SITE_OPERATOR:-}', SITE_CONTACT: '${SITE_CONTACT:-}'}
     depends_on: {api: {condition: service_healthy}}
     ports: ['127.0.0.1:18081:3000']
     healthcheck:

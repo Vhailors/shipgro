@@ -23,8 +23,11 @@ import type { CSSProperties, ReactNode } from "react";
 import Split, { WorldName } from "../../worlds/Split";
 import { Reveal } from "../../worlds/Reveal";
 import { Brand } from "../../worlds/Brand";
+import { SiteFooter } from "../../worlds/SiteFooter";
 
 export const dynamic = "force-dynamic";
+// Rooms are private and the sample task repeats the home page, so neither is ever listed.
+export const metadata = { robots: { index: false, follow: false } };
 
 function releaseAnchor(release: string) {
   return 'release-' + release.replaceAll(/[^a-zA-Z0-9-]/g, '-');
@@ -57,6 +60,7 @@ export default async function Project({
   const { id } = await params;
   if (id === t.projectId)
     return (
+      <>
       <main className="task-page" id={t.proposedTask.id}>
         <Split label="The next task in Build, with its reasons from Tend and Grow">
           <div className="row3 abar">
@@ -126,6 +130,8 @@ export default async function Project({
           </div>
         </Split>
       </main>
+      <SiteFooter />
+      </>
     );
   const { tenant, notice, pane, dock, pending: pendingParam } = await searchParams;
   // A Save work or implement Done whose outcome was unknown or still pending stays in the address as
