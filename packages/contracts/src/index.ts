@@ -235,12 +235,20 @@ export const ShipPull = z.strictObject({
 });
 export type ShipPull = z.infer<typeof ShipPull>;
 
-/** What a scheduled Tend check reads: the active release's preview page, or an npm package's latest version. */
+/**
+ * What a scheduled Tend check looks at: the active release's preview page, an npm package's latest version, or the stop
+ * signal of a failure that a released change's report predicted and no sandbox could test. Tend holds no data a signal
+ * could be read from, so that check comes due for a person, who answers whether they saw it.
+ */
 export const MonitorCheck = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("preview"), template: z.enum(["signup", "maintenance"]) }),
   z.object({ kind: z.literal("dependency"), name: z.string().regex(/^(@[a-z0-9-]+\/)?[a-z0-9][a-z0-9._-]{0,100}$/), installed: z.string().max(64) }),
+  z.object({ kind: z.literal("signal"), change: Id, run: Id, failure: z.string(), trigger: z.string(), signal: z.string() }),
 ]);
-/** Schedules a check on the project's active release, or cancels one. A number is the interval in seconds. */
+/**
+ * Schedules a check on the project's active release, answers a stop signal's check, or cancels one. A number is the
+ * interval in seconds.
+ */
 export const MonitorCommand = z.discriminatedUnion("op", [
   z.strictObject({
     op: z.literal("schedule"),
@@ -250,11 +258,13 @@ export const MonitorCommand = z.discriminatedUnion("op", [
     ]),
     every: z.union([z.literal("nightly"), z.number().int().min(60).max(604800)]),
   }),
+  z.strictObject({ op: z.literal("answer"), id: Id, seen: z.boolean() }),
   z.strictObject({ op: z.literal("cancel"), id: Id }),
 ]);
 /**
  * One running monitor as the room reads it. A result is evidence only: preview results carry status and healthy,
- * dependency results latest and differs, and available false when the check got no answer.
+ * dependency results latest and differs, and available false when the check got no answer. A stop signal's results carry
+ * seen and who answered; once it was seen its check asks no more, so next then names no run.
  */
 export const TendMonitor = z.strictObject({
   id: Id,
@@ -265,13 +275,15 @@ export const TendMonitor = z.strictObject({
   results: z.array(z.strictObject({
     at: z.iso.datetime({ offset: true }),
     result: z.object({
-      kind: z.enum(["preview", "dependency"]),
+      kind: z.enum(["preview", "dependency", "signal"]),
       available: z.literal(false).optional(),
       status: z.number().optional(),
       healthy: z.boolean().optional(),
       latest: z.string().optional(),
       installed: z.string().optional(),
       differs: z.boolean().optional(),
+      seen: z.boolean().optional(),
+      by: z.string().optional(),
     }),
   })),
 });

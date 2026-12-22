@@ -117,3 +117,19 @@ export class RunStore {
     return rows.map((r) => r.id as string);
   }
 }
+/**
+ * The failure report of the approved run that built a change, as its gate showed it. diff is the SHA-256 of the diff that
+ * shipped, where it is known, so another run of the same change never answers for it. Undefined when there is none.
+ */
+export async function approvedReport(sql: postgres.TransactionSql, { tenant, project }: { tenant: string; project: string }, change: string, diff?: string) {
+  const [engine] = await sql`select to_regclass('engine_runs') is not null as ready`;
+  if (!engine!.ready) return undefined;
+  // A rejected run ends failed and a removal run is marked by its purpose, so what is left passed its gate.
+  const [run] = await sql`select id from engine_runs r where tenant_id=${tenant} and project_id=${project} and change_id=${change}
+    and graph->>'purpose' is null and cursor->>'status'='succeeded' and ${diff ? sql`cursor#>>'{diff,sha256}'=${diff}` : sql`true`}
+    order by (select min(occurred_at) from engine_events e where e.tenant_id=r.tenant_id and e.project_id=r.project_id and e.run_id=r.id) desc limit 1`;
+  if (!run) return undefined;
+  const events = await sql`select type,data from engine_events where tenant_id=${tenant} and project_id=${project} and run_id=${run.id} and type like 'report.%' order by sequence`;
+  const report = failureReport(events.map((e) => ({ type: e.type, data: e.data })));
+  return report && { run: run.id as string, report };
+}

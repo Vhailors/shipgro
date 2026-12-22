@@ -4,8 +4,9 @@
 // draft pull request on the local Git server), Tend (the pull request's commit check, then a promotion to the local
 // preview) and Grow (the released page's audit and a campaign draft). That change goes out on loan, so the demo then
 // merges it and three more and shows the engine keeping its removal working. A visitor whom the site's own fault stopped
-// holds their place there, and their private link opens the step again once Tend sees the fix live. Last, the faulty
-// commit is recalled from the installed copies that run it. It prints the project room's link. It imports only Node and
+// holds their place there, and their private link opens the step again once Tend sees the fix live. What the fix's failure
+// report could not test then becomes a scheduled check with its stop signal. Last, the faulty commit is recalled from the
+// installed copies that run it. It prints the project room's link. It imports only Node and
 // the installed copy's own receipt keeper, which does the same, so the host needs no installed packages: Docker, Git and
 // Node run it.
 import { execFileSync, spawnSync } from "node:child_process";
@@ -203,7 +204,7 @@ async function build(title: string, loan: Record<string, unknown> | undefined, l
       if (e.type === "report.missing") fail(`the failure report was not written: ${e.data.reason}`);
       if (e.type === "report.run") {
         const { scenarios } = s.events.find((w) => w.type === "report.written")!.data;
-        for (const [i, r] of e.data.results.entries()) say(`    ${({ happened: "Came true", held: "Did not come true", untested: "Could not be tested" } as Record<string, string>)[r.state]}: ${scenarios[i].failure}${r.state === "untested" ? ` Watch for: ${scenarios[i].signal}` : ""}`);
+        for (const [i, r] of e.data.results.entries()) say(`    ${({ happened: "Came true", held: "Did not come true", untested: "Could not be tested" } as Record<string, string>)[r.state]}: ${scenarios[i].failure}${r.state === "untested" ? ` Stop signal: ${scenarios[i].signal}` : ""}`);
       }
       if (e.type === "step.receipt") say(`  ${e.data.node} receipt: allowed hosts ${JSON.stringify(e.data.receipt.allowedHosts)}, refused ${e.data.receipt.refused.length}, diff ${e.data.receipt.diff ? e.data.receipt.diff.bytes + " bytes" : "none"}`);
     }
@@ -317,7 +318,18 @@ const back = (await (await fetch(place)).text()).match(/class="button" href="([^
 if (!back?.startsWith(site) || !(await (await fetch(back)).text()).includes('maxlength="6"')) fail("the open place does not lead to the fixed step.");
 say(`Held place: Tend saw ${fixPull.head?.slice(0, 7)} live, and the same link now opens the fixed step: ${back}`);
 
-// 11. Commit recall: three installed copies of the site each keep a receipt. Two run the commit whose code field stops
+// 11. Stop signal: the fix's failure report named one failure no sandbox could test. The observation that showed the fix
+// live put it under Tend's scheduled checks, which ask a person for its stop signal every night.
+type Monitor = { id: string; release: string; check: { kind: string; change?: string; failure?: string; signal?: string }; next: string; results: { result: { seen?: boolean } }[] };
+const signals = async () => (await call<Monitor[]>("monitors")).filter((m) => m.check.kind === "signal" && m.check.change === fix.change);
+const [untested, ...extra] = await signals();
+if (!untested || extra.length || untested.release !== fixPull.head) fail(`Tend holds ${extra.length + (untested ? 1 : 0)} checks for the fix's one untested failure at ${fixPull.head?.slice(0, 7)}.`);
+say(`Stop signal: the fix's report predicted "${untested.check.failure}" and no sandbox could test it. Now that the fix is live, Tend asks for its stop signal every night, first at ${untested.next}: ${untested.check.signal}`);
+await call("monitors", { op: "answer", id: untested.id, seen: false });
+if ((await signals())[0]?.results[0]?.result.seen !== false) fail("the answer to the stop signal was not recorded.");
+say("Stop signal: the owner answered that nobody has seen it, so Tend asks again the next night.");
+
+// 12. Commit recall: three installed copies of the site each keep a receipt. Two run the commit whose code field stops
 // everyone and one already runs the fix. The owner recalls that commit; only the two are asked, and their owner updates
 // them.
 const faulty = git(clone, "rev-parse", "HEAD"),

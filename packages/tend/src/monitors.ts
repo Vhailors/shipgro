@@ -2,9 +2,10 @@ import type postgres from "postgres";
 import { readFile } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
-import { MonitorCheck } from "../../contracts/src/index.ts";
+import { MonitorCheck, type FailureReport } from "../../contracts/src/index.ts";
 
-// A scheduled check reads one release and records what it saw. It never promotes, rolls back or deploys.
+// A scheduled check records what the worker read of one release, or what a person answered about it. It never promotes,
+// rolls back or deploys.
 export const monitorPlan = z.object({
   release: z.string().regex(/^[a-f0-9]{40}$/),
   check: MonitorCheck,
@@ -40,6 +41,32 @@ export async function scheduleMonitor(db: postgres.Sql | postgres.TransactionSql
   const id = randomUUID();
   await db`insert into runner_monitors(id,tenant_id,project_id,plan,due) values(${id},${scope.tenant},${scope.project},${db.json(plan)},${first ?? new Date()})`;
   return id;
+}
+/**
+ * Schedules a nightly check for each failure that a live change's report predicted and no sandbox could test. A report is
+ * watched once: releasing its change again adds no second check and brings back none that was cancelled. The caller holds
+ * the project's Tend row, which keeps two releases from both finding the report unwatched.
+ */
+export async function scheduleSignals(sql: postgres.TransactionSql, scope: Scope, release: string, change: string, run: string, report: FailureReport) {
+  const [watched] = await sql`select 1 from runner_monitors where tenant_id=${scope.tenant} and project_id=${scope.project} and plan#>>'{check,run}'=${run} limit 1`;
+  if (watched) return;
+  for (const { state, failure, trigger, signal } of report.scenarios)
+    if (state === "untested")
+      await scheduleMonitor(sql, scope, monitorPlan.parse({ release, check: { kind: "signal", change, run, failure, trigger, signal }, intervalSeconds: 86400 }), nextNight());
+}
+/**
+ * Records whether a person saw a check's stop signal. Not seen asks again the next night; seen ends the asking and leaves
+ * the check listed until someone cancels it. Answers the plan, or undefined when no check of this project still asks. The
+ * caller holds the project's Tend row, so of two answers at once the second finds the first.
+ */
+export async function answerSignal(sql: postgres.TransactionSql, scope: Scope, id: string, seen: boolean, by: string) {
+  const [row] = await sql`select plan from runner_monitors m where id=${id} and tenant_id=${scope.tenant} and project_id=${scope.project} and not cancelled and plan#>>'{check,kind}'='signal'
+    and not exists(select 1 from runner_check_results r where r.monitor=m.id and r.result->>'seen'='true') for update`;
+  if (!row) return undefined;
+  const plan = monitorPlan.parse(row.plan);
+  await sql`insert into runner_check_results(id,tenant_id,project_id,monitor,release,result) values(${randomUUID()},${scope.tenant},${scope.project},${id},${plan.release},${sql.json({ kind: "signal", seen, by })})`;
+  await sql`update runner_monitors set due=${nextNight()} where id=${id}`;
+  return plan;
 }
 /** Stops a monitor of this project; a run already leased finds it cancelled and records nothing. */
 export async function cancelMonitor(db: postgres.Sql, scope: Scope, id: string) {
