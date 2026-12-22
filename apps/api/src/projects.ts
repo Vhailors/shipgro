@@ -26,7 +26,7 @@ import {
   newRoom,
   Stage,
   TerminalOp,
-  TerminalView, PhoneItem, PhoneCommand, RunnerRoster, ShipPull, RoleAgents, ROSTER_NAME, StepJob, StepResult, MonitorCommand, Loan, LoanedChange, HeldStep, PlaceCommand, type RemovalCheck } from "@loop/contracts";
+  TerminalView, PhoneItem, PhoneCommand, RunnerRoster, ShipPull, RoleAgents, ROSTER_NAME, StepJob, StepResult, MonitorCommand, Loan, LoanedChange, HeldStep, PlaceCommand, RecallCommand, type RemovalCheck } from "@loop/contracts";
 import { cancelMonitor, listMonitors, monitorPlan, monitorSchema, nextNight, scheduleMonitor } from "../../../packages/tend/src/monitors.ts";
 import { RunEngine } from "../../../packages/engine/src/engine.ts";
 import { ActiveRun, RunStore } from "../../../packages/engine/src/store.ts";
@@ -62,6 +62,8 @@ import {
   type Release,
 } from "../../../packages/tend/src/decisions.ts";
 import { checkTarget, liveNet } from "../../../packages/tend/src/live.ts";
+import { addInstallation, checkIn, recallBoard, recallSchema, startRecall } from "../../../packages/tend/src/recalls.ts";
+import { InstallReport } from "../../../packages/contracts/src/receipt.ts";
 import {
   auditPage,
   growCommand,
@@ -247,6 +249,25 @@ async function heldPlace(req: IncomingMessage, res: ServerResponse, url: URL) {
     }
   }
   res.writeHead(place ? 200 : 404, { "content-type": "text/html;charset=utf-8" }).end(placeHtml(place));
+}
+
+let recallsReady: Promise<void> | undefined;
+function recallTables() {
+  return (recallsReady ??= recallSchema(db).catch((e) => {
+    recallsReady = undefined;
+    throw e;
+  }));
+}
+/** An installed copy's report. The key in its address is all that admits it, and stands for that one copy (ADR 0011). */
+async function installedReport(req: IncomingMessage, res: ServerResponse, url: URL) {
+  const key = url.pathname.slice("/installed/".length);
+  if (req.method !== "POST" || !tokenPattern.test(key)) throw new Failure(404);
+  const report = InstallReport.parse(await body(req));
+  await recallTables();
+  const answer = await checkIn(db, key, report);
+  if (answer === "unknown") throw new Failure(404);
+  if (answer === "not-called") throw new Failure(409, "not-called");
+  return json(res, answer);
 }
 
 const live = liveNet(process.env),
@@ -838,7 +859,7 @@ const s3 = new S3Client({
   region: "us-east-1",
   forcePathStyle: true,
 });
-/** Where visit links, receipt URLs and held places point, and the only origin a visit form accepts (PR-13); sign-in stays on PUBLIC_ORIGIN. */
+/** Where visit links, receipt URLs, held places and installed copies' reports point, and the only origin a visit form accepts (PR-13); sign-in stays on PUBLIC_ORIGIN. */
 function publicLinkOrigin() {
   const raw = process.env.PUBLIC_LINK_ORIGIN;
   if (!raw) return process.env.PUBLIC_ORIGIN;
@@ -847,14 +868,15 @@ function publicLinkOrigin() {
   if (url.href !== url.origin + "/") throw Error("PUBLIC_LINK_ORIGIN must be an origin without a path, query or fragment");
   return url.origin;
 }
-/** The only requests the public listener answers (PR-13, PR-17, ADR 0005); everything else there is not found. */
+/** The only requests the public listener answers (PR-13, PR-17, PR-18, ADR 0005); everything else there is not found. */
 function publicPath(method: string | undefined, path: string) {
   return (
     (method === "POST" && path === "/hooks/github") ||
     ((method === "GET" || method === "POST") && /^\/visit\/[^/]+$/.test(path)) ||
     (method === "GET" && /^\/r\/[^/]+(\/image\.png)?$/.test(path)) ||
     (method === "POST" && /^\/hold\/[^/]+$/.test(path)) ||
-    ((method === "GET" || method === "POST") && /^\/place\/[^/]+$/.test(path))
+    ((method === "GET" || method === "POST") && /^\/place\/[^/]+$/.test(path)) ||
+    (method === "POST" && /^\/installed\/[^/]+$/.test(path))
   );
 }
 class Failure extends Error {
@@ -1281,6 +1303,7 @@ async function handle(req: IncomingMessage, res: ServerResponse, door = false) {
       return await publicReceipt(req, res, url);
     if (url.pathname.startsWith("/hold/")) return await holdRequest(req, res, url);
     if (url.pathname.startsWith("/place/")) return await heldPlace(req, res, url);
+    if (url.pathname.startsWith("/installed/")) return await installedReport(req, res, url);
     const pair = url.pathname.match(
       /^\/projects\/([^/]+)\/([^/]+)\/runner\/(poll|ack|message|diff|saved|step)$/,
     );
@@ -1858,6 +1881,25 @@ async function handle(req: IncomingMessage, res: ServerResponse, door = false) {
         return step;
       });
       return json(res, shown(step));
+    }
+    // Recalls of one commit from the installed copies that run it. Members read counts, never which copy is which.
+    if (route === "recalls" && !tail.length && ["GET", "POST"].includes(req.method ?? "")) {
+      const role = await membership(db),
+        scope = { tenant: tenant!, project: project! };
+      await recallTables();
+      if (req.method === "GET") return json(res, await recallBoard(db, scope));
+      const cmd = RecallCommand.parse(await body(req));
+      if (cmd.op === "installation") {
+        if (!["owner", "operator"].includes(role)) deny(403);
+        if (!linkOrigin) throw new Failure(409);
+        return json(res, { report: new URL("/installed/" + (await addInstallation(db, scope)), linkOrigin).href });
+      }
+      return json(res, await db.begin(async (sql) => {
+        if ((await membership(sql)) !== "owner") deny(403);
+        const id = await startRecall(sql, scope, actor, cmd);
+        if (!id) throw new Failure(409, "recalled");
+        return (await recallBoard(sql, scope)).recalls.find((r) => r.id === id);
+      }));
     }
     if (route === "ship" && !tail.length && ["GET", "POST"].includes(req.method ?? "")) {
       const role = await membership(db);

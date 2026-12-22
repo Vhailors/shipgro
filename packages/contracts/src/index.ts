@@ -384,3 +384,34 @@ export const PlaceCommand = z.discriminatedUnion("op", [
 /** hold is the address the site's Hold my place button posts to; it names the step and nothing else. */
 export const HeldStep = z.strictObject({ key: StepKey, title: z.string(), url: z.url(), hold: z.url(), fix: Id.nullable() });
 export type HeldStep = z.infer<typeof HeldStep>;
+const RecallText = z.string().trim().min(1).max(500);
+/** Gives one installed copy its report address, or calls back every copy built from one commit. */
+export const RecallCommand = z.discriminatedUnion("op", [
+  z.strictObject({ op: z.literal("installation") }),
+  z.strictObject({ op: z.literal("recall"), commit: sha, fixedBy: sha, reason: RecallText, condition: RecallText }),
+]);
+const count = z.number().int().nonnegative();
+/**
+ * The project's recalls as counts, never which copy is which. unknown copies have an address and have sent no receipt,
+ * so any recall may concern them.
+ */
+export const RecallBoard = z.strictObject({
+  installations: z.strictObject({ issued: count, reporting: count, unknown: count }),
+  recalls: z.array(z.strictObject({
+    id: Id,
+    commit: sha,
+    fixedBy: sha,
+    reason: z.string(),
+    condition: z.string(),
+    at: z.iso.datetime(),
+    /** Copies whose receipt named the commit; asked have been told, silent have been neither repaired nor refused. */
+    called: count,
+    asked: count,
+    repaired: count,
+    refused: count,
+    silent: count,
+    /** The reasons owners sent with a refusal, oldest first. */
+    refusals: z.array(z.string()),
+  })),
+});
+export type RecallBoard = z.infer<typeof RecallBoard>;
