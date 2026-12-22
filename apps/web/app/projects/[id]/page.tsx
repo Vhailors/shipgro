@@ -4,6 +4,7 @@ import { sample as t } from "../../sample";
 import { cookies } from "next/headers";
 import {
   Command,
+  EngineRun,
   Id,
   ProjectChange,
   RoomAction,
@@ -11,7 +12,7 @@ import {
   Stage,
   TerminalOp,
   TerminalView,
-  Role, RunnerRoster, ShipPull, TendMonitor } from "@loop/contracts";
+  Role, RunnerRoster, ShipPull, TendMonitor, type FailureReport } from "@loop/contracts";
 import { stripVTControlCharacters } from "node:util";
 import { randomUUID } from "node:crypto";
 import { BriefGuidance, ReleaseEvidence } from "./ReleaseEvidence";
@@ -168,13 +169,18 @@ export default async function Project({
     me = String(data.actor);
   const kept = keptReason((await cookies()).get(reasonCookie)?.value);
   const pendingReason = operator && kept?.actor === me && kept.save === pendingDone ? kept.note : "";
-  const [changesResponse, tend, growResponse, shipResponse, monitorsResponse] = await Promise.all([
+  const [changesResponse, tend, growResponse, shipResponse, monitorsResponse, engineResponse] = await Promise.all([
     gateway(tenant, id, "changes"),
     readTend(tenant, id),
     gateway(tenant, id, "grow"),
     gateway(tenant, id, "ship"),
     gateway(tenant, id, "monitors"),
+    gateway(tenant, id, "engine"),
   ]);
+  // The engine answers only for the project its runner is paired with.
+  const gates = engineResponse.ok
+    ? EngineRun.array().parse(await engineResponse.json()).filter((r) => r.status === "waiting" || r.report?.scenarios.some((s) => s.state === "happened"))
+    : undefined;
   const monitors = monitorsResponse.ok ? TendMonitor.array().parse(await monitorsResponse.json()) : undefined;
   const pulls = new Map((shipResponse.ok ? ShipPull.array().parse(await shipResponse.json()) : []).map((p) => [p.change, p]));
   const changes = changesResponse.ok ? ProjectChange.array().parse(await changesResponse.json()) : [];
@@ -250,6 +256,12 @@ export default async function Project({
     const result = await gateway(tenant!, id, "monitors", command);
     if (result.ok) revalidatePath(path);
     redirect(back + (result.ok ? "" : "&notice=" + (result.status === 409 ? "monitor-no-release" : result.status)) + "#scheduled-checks");
+  }
+  async function decideAction(form: FormData) {
+    "use server";
+    const result = await gateway(tenant!, id, "engine/" + Id.parse(form.get("run")), { decision: form.get("decision") });
+    if (result.ok) revalidatePath(path);
+    redirect(back + (result.ok ? "" : "&notice=" + (result.status === 409 ? "gate-moved" : result.status)) + "#approval");
   }
   async function shipAction(form: FormData) {
     "use server";
@@ -463,6 +475,7 @@ export default async function Project({
     "ship-no-base": "This diff was saved without its starting commit, so it cannot ship. Save the work again.",
     "ship-no-removal": "This change is on loan, so it ships only as a diff whose removal passed the same checks. Run the change through the agent engine, then ship the diff that run saved.",
     "ship-workflows": "Nothing was pushed: this diff changes files under .github/workflows/, which GitHub refuses from a token limited to contents and pull requests. Save the work without those files and ship that diff.",
+    "gate-moved": "That run no longer waits for approval, so nothing was decided. The gate below shows what waits now.",
     "monitor-no-release": "A scheduled check reads the active release. Promote a release in Tend first.",
     "ship-pending": "This change is being shipped now. Refresh in a moment to see its pull request.",
     "ship-failed": "GitHub did not accept the branch or the pull request. Nothing was merged; Ship it again retries the same branch.",
@@ -528,6 +541,7 @@ export default async function Project({
                 </ul> : <p>No changes yet.</p>}
               </>}
             </section>
+            {gates && <ApprovalGate runs={gates} changes={changesById} operator={operator} action={decideAction} />}
             <section className="panel"><h2>Terminal roster</h2><form method="get"><input type="hidden" name="tenant" value={tenant}/><input type="hidden" name="dock" value="custom"/>{held.map(entry=><input key={entry} type="hidden" name="pending" value={entry}/>)}<fieldset><legend>Select up to four task panes</legend>{room.tasks.map(t=><label key={t.id}><input type="checkbox" name="pane" value={t.id} defaultChecked={visible.has(t.id)}/>{t.id}</label>)}<button>Apply selection</button></fieldset></form><nav aria-label="Task terminal panes" className="roster-nav">{room.tasks.map(t => <a key={t.id} href={visible.has(t.id)?'#pane-'+t.id:'#'+t.id}>{t.id} </a>)}</nav><details open><summary>Adapter availability</summary>{roster ? <><ul>{Object.entries(roster).map(([name, status]) => <li key={name}>{name}: {status}</li>)}</ul><p>Supported means the runner qualified the agent in its sandbox: Codex for task terminals and engine steps, Claude Code and the scripted demo agent for engine steps. Detected means a host version probe succeeded, not that terminal controls work. HEI needs owner identification.</p></> : <p>No current capability report from this project’s runner.</p>}</details></section>
             <div className="tasks-grid" data-reveal="cards">
       {room.tasks.map((task, i) => {
@@ -1253,6 +1267,59 @@ function ScheduledChecks({ monitors, operator, action, active }: { monitors?: Te
           </fieldset>
         </form>
       )}
+    </section>
+  );
+}
+
+function fared({ state, repaired }: FailureReport["scenarios"][number]) {
+  if (state === "happened") return "Came true";
+  if (state === "held") return repaired ? "Came true, now repaired" : "Did not come true";
+  return repaired ? "Came true earlier, not testable now" : "Could not be tested";
+}
+/** What a change's incident report predicted and how each failure fared in the sandbox: true first, untested last. */
+function IncidentReport({ report }: { report: FailureReport }) {
+  if (report.missing !== null) return <p>{`No incident report was written: ${report.missing}`}</p>;
+  const rank = (s: FailureReport["scenarios"][number]) => (s.state === "untested" ? 3 : s.state === "happened" ? 0 : s.repaired ? 1 : 2);
+  return (
+    <>
+      <h4>{`Incident report, ${new Date(report.date!).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" })}`}</h4>
+      <p>An agent wrote this before approval, as if the change had shipped and failed a year on. A failure counts as true only when its script made it happen in the sandbox.</p>
+      {report.scenarios.length ? (
+        <ul>
+          {report.scenarios.toSorted((a, b) => rank(a) - rank(b)).map((s) => (
+            <li key={s.failure + s.trigger} data-state={s.state}>
+              <span className="tag">{fared(s)}</span>
+              <strong>{s.failure}</strong>
+              <p>{`When: ${s.trigger}`}</p>
+              {s.state === "untested" && <><p>{s.note}</p><p>{`Watch for after release: ${s.signal}`}</p></>}
+              {s.output && <details><summary>What its script printed</summary><pre>{s.output}</pre></details>}
+            </li>
+          ))}
+        </ul>
+      ) : <p>It names no failure that this change could cause.</p>}
+    </>
+  );
+}
+/** The engine runs that wait for a person, or that a predicted failure stopped, each with its report beside the decision. */
+function ApprovalGate({ runs, changes, operator, action }: { runs: EngineRun[]; changes: Map<string, ProjectChange>; operator: boolean; action: (form: FormData) => Promise<void> }) {
+  return (
+    <section id="approval" tabIndex={-1} className="panel" aria-labelledby="approval-title">
+      <h2 id="approval-title">Approval gate</h2>
+      {!runs.length && <p>No change is waiting for approval.</p>}
+      {runs.map((run) => (
+        <article key={run.id} className="gate">
+          <h3>{changes.get(run.change)?.title ?? "A change you cannot list"}</h3>
+          <p>{run.status === "waiting" ? "The reviewer and tester passed this change. It waits for an owner or operator." : "Stopped before approval: a predicted failure came true and was not repaired."}</p>
+          {run.report && <IncidentReport report={run.report} />}
+          {operator && run.status === "waiting" && (
+            <form action={action}>
+              <input type="hidden" name="run" value={run.id} />
+              <button name="decision" value="approve">Approve</button>
+              <button name="decision" value="reject">Reject</button>
+            </form>
+          )}
+        </article>
+      ))}
     </section>
   );
 }

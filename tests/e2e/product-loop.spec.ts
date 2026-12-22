@@ -2206,7 +2206,10 @@ const via=h=>new Promise(ok=>{const s=net.connect(3128,'egress',()=>s.write('CON
   // The tester fails a change titled Needs one repair until it holds a second build, and always fails Never passes.
   const builds=(fs.readFileSync('/work/brief.txt','utf8').match(/ built: /g)||[]).length,change=(prompt.match(/^Change: (.*)$/m)||[])[1];
   const fails=role==='tester'&&(change==='Never passes'||(change==='Needs one repair'&&builds<2));
-  const reply={planner:'1. Add a line (planned by ${kind}) Key: '+secret,builder:'Built by ${kind} after '+handoff,reviewer:'Reviewed by ${kind} after '+handoff,tester:'Tested by ${kind} after '+handoff+' builds '+builds}[role]+' reach '+JSON.stringify(reach)+(role==='reviewer'||role==='tester'?(fails?'\\nVERDICT: fail':'\\nVERDICT: pass'):'');
+  // The first failure happens until a second build; the second one happens without the change too, so it proves nothing.
+  const scenario=(failure,script)=>({failure,trigger:'a brief with one new line',signal:'one complaint within an hour',script});
+  const report={scenarios:change!=='Fails in one state'?[]:[scenario('One build is not enough','n=$(grep -c " built: " brief.txt); [ "$n" -ge 1 ] || exit 3; [ "$n" -ge 2 ] || exit 10'),scenario('It fails anyway','[ ! -e /agent ] && [ ! -e /run/room-credential ] || echo exposed; exit 10'),scenario('Nobody can try this',null)]};
+  const reply=role==='forecaster'?JSON.stringify(report):{planner:'1. Add a line (planned by ${kind}) Key: '+secret,builder:'Built by ${kind} after '+handoff,reviewer:'Reviewed by ${kind} after '+handoff,tester:'Tested by ${kind} after '+handoff+' builds '+builds}[role]+' reach '+JSON.stringify(reach)+(role==='reviewer'||role==='tester'?(fails?'\\nVERDICT: fail':'\\nVERDICT: pass'):'');
   ${kind === "codex"
     ? `for(const e of [{type:'thread.started'},{type:'turn.started'},{type:'item.completed',item:{type:'agent_message',text:reply}},{type:'turn.completed'}])console.log(JSON.stringify(e));`
     : `for(const e of [{type:'system',subtype:'init'},{type:'result',subtype:'success',is_error:false,result:reply}])console.log(JSON.stringify(e));`}
@@ -2323,9 +2326,9 @@ syncBuiltinESMExports();`);
   for (const [i, run] of runs.entries()) {
     const state = finished[i];
     const receipts = state.events.filter((e: any) => e.type === "step.receipt").map((e: any) => ({ node: e.data.node, ...e.data.receipt }));
-    assert.deepEqual(receipts.map((r: any) => r.node).sort(), ["builder", "planner", "reviewer", "tester"], "one receipt per step");
+    assert.deepEqual(receipts.map((r: any) => r.node).sort(), ["builder", "forecaster", "planner", "reviewer", "tester"], "one receipt per step");
     for (const receipt of receipts) {
-      const agent = run.agents[receipt.node]!, other = agent === "codex" ? "claude-code" : "codex";
+      const agent = run.agents[receipt.node] ?? run.agents.tester!, other = agent === "codex" ? "claude-code" : "codex";
       assert.equal(receipt.agent, agent, receipt.node + " ran the agent chosen for its role");
       assert.deepEqual(receipt.allowedHosts, [hosts[agent]], receipt.node + " could reach only its agent's model host");
       assert.ok(receipt.refused.includes(hosts[other] + ":443"), receipt.node + " was refused the other agent's model host");
@@ -2410,6 +2413,14 @@ syncBuiltinESMExports();`);
   assert.ok(!failed.events.some((e: any) => e.type === "gate.waiting"), "a run whose checks never passed never reached the gate");
   assert.deepEqual(failed.events.find((e: any) => e.type === "edge.taken" && e.data.exhausted)?.data, { node: "verdicts", outcome: "failure", repair: 2, of: 2, exhausted: true }, "the third failure took the exhaustion route");
   assert.equal(failed.events.at(-1).type, "run.failed");
+  // PR-19 and ADR 0012: only a predicted failure that happened in the sandbox, and only with the change, sends it back.
+  const predicted = await create("Fails in one state"),
+    forecast = await settled((await get("engine", { change: predicted, agents: mixed })).id, ["waiting"]);
+  assert.deepEqual(forecast.events.filter((e: any) => e.type === "repair.started").map((e: any) => [e.data.label, e.data.verdicts.map((v: any) => v.reply)]), [["Repair 1 of 2", ["One build is not enough When: a brief with one new line"]]], "the one failure the change caused was repaired");
+  const turns = forecast.events.filter((e: any) => e.type === "step.receipt" && e.data.node === "forecaster").map((e: any) => [e.data.receipt.agent, e.data.receipt.allowedHosts]);
+  assert.deepEqual(turns, [["claude-code", [hosts["claude-code"]]], [null, []], [null, []], [null, []], [null, []]], "one agent turn wrote the report; its scripts ran without an agent or a host, on the change and without it, before and after the repair");
+  const { report } = (await get("engine")).find((r: any) => r.change === predicted);
+  assert.deepEqual(report.scenarios.map((s: any) => [s.failure, s.state, s.repaired, s.output]), [["One build is not enough", "held", true, ""], ["It fails anyway", "untested", false, ""], ["Nobody can try this", "untested", false, ""]], "the gate shows how each scenario fared");
   await assert.rejects(db`update engine_events set type='edited'`, /immutable record/, "the run timeline is append-only");
   const left = execFileSync("docker", ["network", "ls", "-q", "--filter", `label=room=${tenant}-${project}`], { encoding: "utf8" }).trim();
   assert.equal(left, "", "every step's network was removed with its sandbox");

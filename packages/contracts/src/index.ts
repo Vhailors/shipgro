@@ -285,12 +285,51 @@ export const Agent = z.enum(["codex", "claude-code", "scripted"]);
 export type Agent = z.infer<typeof Agent>;
 export const MODEL_HOSTS = { codex: "api.openai.com", "claude-code": "api.anthropic.com", scripted: null } as const satisfies Record<Agent, string | null>;
 export const ROSTER_NAME = { codex: "Codex", "claude-code": "Claude Code", scripted: "Scripted" } as const satisfies Record<Agent, keyof RunnerRoster>;
-/** The four roles of an engine run. Each is one room stage, so its handoffs travel that stage's thread. */
-export const EngineRole = z.enum(["planner", "builder", "reviewer", "tester"]);
+/** The roles of an engine run. Each is one room stage, so its handoffs travel that stage's thread. */
+export const EngineRole = z.enum(["planner", "builder", "reviewer", "tester", "forecaster"]);
 export type EngineRole = z.infer<typeof EngineRole>;
-export const ROLE_STAGE = { planner: "brief", builder: "implement", tester: "check", reviewer: "review" } as const satisfies Record<EngineRole, Stage>;
-export const RoleAgents = z.strictObject({ planner: Agent, builder: Agent, reviewer: Agent, tester: Agent });
+export const ROLE_STAGE = { planner: "brief", builder: "implement", tester: "check", reviewer: "review", forecaster: "review" } as const satisfies Record<EngineRole, Stage>;
+/** The forecaster runs the tester's agent unless it is given one: runs stored before it existed name only four roles. */
+export const RoleAgents = z.strictObject({ planner: Agent, builder: Agent, reviewer: Agent, tester: Agent, forecaster: Agent.optional() });
 export type RoleAgents = z.infer<typeof RoleAgents>;
+/** How many failures a change's report may predict. */
+export const MAX_SCENARIOS = 3;
+export const MAX_SCRIPT = 4000;
+/** The longest reply a report can take: every scenario with a full script, escaped as JSON. */
+export const MAX_REPORT = 24000;
+const Script = z.string().min(1).max(MAX_SCRIPT);
+/**
+ * One failure a change is predicted to cause. script sets its state up in the sandbox and tells by its exit status
+ * whether the failure happened; null means the sandbox cannot test it. signal is what an owner would see after release.
+ */
+export const Scenario = z.strictObject({ failure: z.string(), trigger: z.string(), signal: z.string(), script: Script.nullable() });
+export type Scenario = z.infer<typeof Scenario>;
+export const ScenarioResult = z.strictObject({
+  state: z.enum(["happened", "held", "untested"]),
+  /** Why a scenario could not be tested. */
+  note: z.string().nullable(),
+  /** The end of what the script printed. */
+  output: z.string(),
+});
+export type ScenarioResult = z.infer<typeof ScenarioResult>;
+/** A change's incident report, dated one year ahead, with how each scenario fared when its script last ran. */
+export const FailureReport = z.strictObject({
+  date: z.iso.date().nullable(),
+  /** Why no report was written; the gate opens without one. */
+  missing: z.string().nullable(),
+  /** repaired: the failure happened in the sandbox earlier in this run and sent the work back. */
+  scenarios: z.array(Scenario.omit({ script: true }).extend({ ...ScenarioResult.shape, repaired: z.boolean() })),
+});
+export type FailureReport = z.infer<typeof FailureReport>;
+export const RunStatus = z.enum(["queued", "running", "waiting", "interrupted", "succeeded", "failed"]);
+/** One engine run as the project room lists it; report is there while the run waits for approval or a predicted failure stopped it. */
+export const EngineRun = z.strictObject({
+  id: Id,
+  change: Id,
+  status: RunStatus,
+  report: FailureReport.optional(),
+});
+export type EngineRun = z.infer<typeof EngineRun>;
 const sha = z.string().regex(/^[a-f0-9]{40}$/);
 /** One agent step the API hands its paired runner: the run's starting commit and, after a builder, the diff to start from. */
 export const StepJob = z.strictObject({
@@ -312,6 +351,10 @@ export const StepJob = z.strictObject({
    * - refit: diff is the removal as it last fitted from; it is merged into base.
    */
   removal: z.strictObject({ mode: z.enum(["make", "undo", "refit"]), from: sha }).optional(),
+  /** Shell scripts to run instead of the agent, each on a fresh copy of the starting files with no credential and no host. */
+  scripts: z.array(Script).min(1).max(MAX_SCENARIOS).optional(),
+  /** US dollars at which the agent's turn is stopped, where the agent can count them. */
+  budget: z.number().positive().max(100).optional(),
   timeoutMs: z.number().int().min(1000).max(1800000),
 });
 export type StepJob = z.infer<typeof StepJob>;
@@ -323,7 +366,8 @@ export const ContainmentReceipt = z.strictObject({
   version: z.literal(1),
   run: Id,
   step: Id,
-  agent: Agent,
+  /** Null when the sandbox ran only the step's scripts. */
+  agent: Agent.nullable(),
   image: z.string().regex(/^sha256:[0-9a-f]{64}$/),
   proxyImage: z.string().regex(/^sha256:[0-9a-f]{64}$/),
   base: sha,
@@ -343,12 +387,14 @@ export const StepResult = z.strictObject({
   receipt: ContainmentReceipt.optional(),
   outcome: z.enum(["success", "failure"]),
   /** The agent's final reply with credential values removed, or why the step failed. */
-  reply: z.string().max(4000),
+  reply: z.string().max(MAX_REPORT),
   /**
    * What a writing step changed, or the removal a reading step ran with. A successful removal step without one found
    * nothing left to take out.
    */
   diff: z.string().optional(),
+  /** How each of the step's scripts ended, in order; a status of null means it never finished. */
+  scripts: z.array(z.strictObject({ status: z.number().int().nullable(), output: z.string().max(1000) })).max(MAX_SCENARIOS).optional(),
 });
 export type StepResult = z.infer<typeof StepResult>;
 /**
