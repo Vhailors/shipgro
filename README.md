@@ -21,7 +21,7 @@ npm run demo
 
 It ends with the project room's link, `http://localhost:18081/projects/dddddddd-dddd-4ddd-addd-dddddddddddd?tenant=aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa`. Sign in first at http://localhost:18080/login as `preview` / `local-preview-only`. The pull request's page is at http://localhost:18083. Run `npm run demo` again for another change; `npm run demo -- stop` stops the stack and keeps its data.
 
-The first run pulls images, installs packages and builds the web app; on a fresh machine with a fast connection that takes about ten minutes, and later runs take about a minute. The demo uses the Compose project `loop-demo` and the same ports as `npm run selfhost`, so stop one before starting the other. Its files (settings, the demo App's key, the Git server's repository and the runner's clone and state) live in `.runtime/demo`. The ports, sample credentials and keys are for a trusted machine only.
+The first run pulls images, installs packages and builds the web app; on a fresh machine with a fast connection that takes about ten minutes or more, and later runs skip that setup. The demo uses the Compose project `loop-demo` and the same ports as `npm run selfhost`, so stop one before starting the other. Its files (settings, the demo App's key, the Git server's repository and the runner's clone and state) live in `.runtime/demo`. The ports, sample credentials and keys are for a trusted machine only.
 
 The demo's runner talks to the host's Docker through `/var/run/docker.sock`, so it can start sandboxes; it runs as your user, with the socket's group. To run Codex or Claude Code instead of the scripted agent, pair a runner as described in [Run a runner in Compose](#run-a-runner-in-compose).
 
