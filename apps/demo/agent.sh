@@ -3,7 +3,8 @@
 # connection, so a first run needs no account. The runner runs it in the same sandbox as Codex or Claude Code: the
 # prompt arrives on standard input, the working directory is the change's copy of the repository, and everything it
 # prints is its reply. It knows the demo's five changes by title. Its first build of the page description leaves it
-# empty, so the tester fails once and the builder repairs it from the tester's verdict, as a real agent would.
+# empty, so the tester fails once and the builder repairs it from the tester's verdict, as a real agent would. That repair
+# runs too long for a search result, which no check covers: the failure report predicts it and its script shows it.
 set -eu
 if [ "${1:-}" = "--version" ]; then
   echo "shipgro-scripted-agent 1"
@@ -18,6 +19,7 @@ case "$(printf '%s\n' "$prompt" | sed -n 2p)" in
   *) without=no ;;
 esac
 description="Create an Acme account with your email address in under a minute."
+long="$description Type your name and your email address, enter the code from our message, and use your new account right away on any device."
 case "$change" in
   "Fit the signup page to phones") plan="Add a viewport tag to the head of index.html, right after its charset." added='<meta name="viewport"' ;;
   "Say when the account is ready") plan="Add a line under the signup form of index.html that says when the account is ready." added='Your account is ready' ;;
@@ -49,8 +51,9 @@ case "$role" in
           sed 's|maxlength="5"|maxlength="6"|' index.html | save ;;
         *)
           if printf '%s\n' "$prompt" | grep -q '^Repair [0-9]* of [0-9]*'; then
-            sed "s|<meta name=\"description\" content=\"\">|<meta name=\"description\" content=\"$description\">|" index.html | save
-            echo "Repaired from the tester's verdict: the meta description in index.html now reads: $description"
+            if printf '%s\n' "$prompt" | grep -q '^Repair .*: a predicted failure happened'; then cause="the predicted failure"; else cause="the tester's verdict" description=$long; fi
+            sed "s|<meta name=\"description\" content=\"[^\"]*\">|<meta name=\"description\" content=\"$description\">|" index.html | save
+            echo "Repaired from $cause: the meta description in index.html now reads: $description"
             exit 0
           fi
           awk '{ print } /<\/title>/ { print "    <meta name=\"description\" content=\"\">" }' index.html | save ;;
@@ -76,6 +79,23 @@ case "$role" in
       failed=1
     fi
     verdict "$failed"
+    ;;
+  forecaster)
+    if [ "$change" = "Describe the signup page for search results" ]; then
+      cat <<'REPORT'
+{"scenarios": [
+{"failure": "Search results cut the description off in the middle of a sentence.", "trigger": "The description has more than 160 characters.", "signal": "The search result ends in three dots within a week.", "script": "text=$(awk -F'\"' '/<meta name=\"description\"/ { print $4 }' index.html)\n[ -n \"$text\" ] || exit 3\necho \"The description has ${#text} characters.\"\n[ ${#text} -le 160 ] || exit 10"},
+{"failure": "Search engines read an older description instead of the new one.", "trigger": "The page already had a description when this one was added.", "signal": "The search result still shows the old text after two weeks.", "script": "count=$(grep -c '<meta name=\"description\"' index.html)\n[ \"$count\" -ge 1 ] || exit 3\necho \"The page has $count description.\"\n[ \"$count\" -eq 1 ] || exit 10"},
+{"failure": "Fewer people open the page from search than before.", "trigger": "Search engines show this description in place of text they picked themselves.", "signal": "Visits from search fall by a third within 14 days.", "script": null}
+]}
+REPORT
+    else
+      cat <<'REPORT'
+{"scenarios": [
+{"failure": "The page no longer passes its own check once this ships.", "trigger": "The check runs on the page exactly as this change leaves it.", "signal": "The commit check fails on the first commit after the merge.", "script": "sh check.sh || exit 10"}
+]}
+REPORT
+    fi
     ;;
   *)
     echo "Unknown role: $role"

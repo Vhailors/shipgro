@@ -10,6 +10,8 @@ export type Adapter = {
   credential?: string;
   /** The agent's command line after the binary; the prompt arrives on standard input. */
   args: string[];
+  /** Put before args, stops a turn once it has cost this many US dollars; absent where the agent has no such option. */
+  budget?: (usd: number) => string[];
   /** Variables that keep the agent from calling home for anything but its model. */
   environment: Record<string, string>;
   reader: () => Reader;
@@ -54,6 +56,7 @@ export const adapters: Record<Agent, Adapter> = {
     version: /^\d+\.\d+\.\d+ \(Claude Code\)/,
     credential: "/tmp/.claude/.credentials.json",
     args: ["-p", "--output-format", "stream-json", "--verbose", "--dangerously-skip-permissions", "--no-session-persistence"],
+    budget: (usd) => ["--max-budget-usd", String(usd)],
     // Telemetry, error reports, update checks and other calls beyond the model would each be a refused connection.
     environment: { CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1", DISABLE_AUTOUPDATER: "1", DISABLE_TELEMETRY: "1", DISABLE_ERROR_REPORTING: "1" },
     reader() {
@@ -61,7 +64,10 @@ export const adapters: Record<Agent, Adapter> = {
       return {
         line(text) {
           const e = json(text);
-          if (e?.type === "result") result = { reply: String(e.result ?? ""), error: e.is_error === true || e.subtype !== "success" };
+          if (e?.type !== "result") return;
+          const error = e.is_error === true || e.subtype !== "success";
+          // A turn stopped at its budget has no reply, so its subtype is all that names the reason.
+          result = { reply: String((error && !e.result ? e.subtype : e.result) ?? ""), error };
         },
         // An error result's text says why, such as a refused sign-in; the runner redacts it before it leaves.
         result: () =>

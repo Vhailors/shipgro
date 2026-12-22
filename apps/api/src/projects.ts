@@ -1826,7 +1826,7 @@ async function handle(req: IncomingMessage, res: ServerResponse, door = false) {
       if (!online || !runnerHead) deny(503);
       // Each role's agent must be one the runner qualified in its sandbox.
       for (const agent of Object.values(start.agents))
-        if (runnerRoster?.[ROSTER_NAME[agent]] !== "supported") throw new Failure(422, "unsupported-agent");
+        if (agent && runnerRoster?.[ROSTER_NAME[agent]] !== "supported") throw new Failure(422, "unsupported-agent");
       const [change] = await db`select body ? 'loan' as loan from timeline where tenant_id=${tenant} and project_id=${project} and subject_id=${start.change}`;
       if (!change) throw new Failure(404);
       const id = await runs.start(start.change, start.agents, actor, runnerHead!, change.loan).catch((e) => {

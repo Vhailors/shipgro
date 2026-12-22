@@ -2,7 +2,7 @@
 // role and one of the runner's agents instead of a provider, the judge, check and owner-question parts are left out,
 // and a run's cursor carries its handoffs and saved diff.
 import { z } from "zod";
-import { Agent, EngineRole } from "../../contracts/src/index.ts";
+import { Agent, EngineRole, RunStatus } from "../../contracts/src/index.ts";
 
 const id = z.string().regex(/^[A-Za-z][A-Za-z0-9_-]{0,63}$/).refine((v) => !(v in Object.prototype));
 const prompt = z.string().trim().min(1).max(16000);
@@ -114,7 +114,6 @@ export function nextStep(graph: Workflow, retryCounts: Record<string, number> | 
 // A join settles as failure when any branch it waited for failed.
 export const joinOutcome = (branchResults: Record<string, "success" | "failure"> | undefined) =>
   Object.values(branchResults ?? {}).includes("failure") ? "failure" : "success";
-export const RunStatus = z.enum(["queued", "running", "waiting", "interrupted", "succeeded", "failed"]);
 export const cursorSchema = z.strictObject({
   status: RunStatus,
   nodeId: id,

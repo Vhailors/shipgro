@@ -1,5 +1,6 @@
 import type postgres from "postgres";
-import type { RemovalCheck } from "../../contracts/src/index.ts";
+import type { EngineRun, RemovalCheck } from "../../contracts/src/index.ts";
+import { failureReport } from "./report.ts";
 import { cursorSchema, attemptSchema, parseWorkflow, type Attempt, type Cursor, type Workflow } from "./workflow.ts";
 
 // Applied before the first engine read, and safe to apply again. immutable_record comes from 001_core.sql.
@@ -78,10 +79,15 @@ export class RunStore {
     const rows = await this.db`select sequence,type,data,occurred_at from engine_events where tenant_id=${this.tenant} and project_id=${this.project} and run_id=${id} order by sequence`;
     return rows.map((r) => ({ sequence: r.sequence, type: r.type, data: r.data, at: new Date(r.occurred_at).toISOString() }));
   }
-  async list() {
+  /** The newest runs, each with its failure report where someone still has to act on it. */
+  async list(): Promise<EngineRun[]> {
     await this.schema();
     const rows = await this.db`select id,change_id,cursor from engine_runs where tenant_id=${this.tenant} and project_id=${this.project} order by (select min(occurred_at) from engine_events e where e.tenant_id=engine_runs.tenant_id and e.project_id=engine_runs.project_id and e.run_id=engine_runs.id) desc limit 100`;
-    return rows.map((r) => ({ id: r.id as string, change: r.change_id as string, status: cursorSchema.parse(r.cursor).status }));
+    const runs = rows.map((r) => ({ id: r.id as string, change: r.change_id as string, status: cursorSchema.parse(r.cursor).status }));
+    const open = runs.filter((r, i) => r.status === "waiting" || (r.status === "failed" && runs.findIndex((o) => o.change === r.change) === i));
+    if (!open.length) return runs;
+    const events = await this.db`select run_id,type,data from engine_events where tenant_id=${this.tenant} and project_id=${this.project} and run_id in ${this.db(open.map((r) => r.id))} and type like 'report.%' order by sequence`;
+    return runs.map((r) => ({ ...r, report: failureReport(events.filter((e) => e.run_id === r.id).map((e) => ({ type: e.type, data: e.data }))) }));
   }
   /** Records a run's one removal test; a repeat for the same run keeps the first. */
   async recordRemoval(change: string, r: Omit<RemovalCheck, "at">) {
