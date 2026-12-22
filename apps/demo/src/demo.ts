@@ -3,15 +3,17 @@
 // through Build (a scripted agent as planner, builder, reviewer and tester), Ship it (a draft pull request on the local
 // Git server), Tend (the pull request's commit check, then a promotion to the local preview) and Grow (the released
 // page's audit and a campaign draft). That change goes out on loan, so the demo then merges it and three more and shows
-// the engine keeping its removal working. Last, a visitor whom the site's own fault stopped holds their place there, and
-// their private link opens the step again once Tend sees the fix live. It prints the project room's link. It imports
-// only Node, so the host needs no installed packages: Docker, Git and Node run it.
+// the engine keeping its removal working. A visitor whom the site's own fault stopped holds their place there, and
+// their private link opens the step again once Tend sees the fix live. Last, the faulty commit is recalled from the
+// installed copies that run it. It prints the project room's link. It imports only Node and the installed copy's own
+// receipt keeper, which does the same, so the host needs no installed packages: Docker, Git and Node run it.
 import { execFileSync, spawnSync } from "node:child_process";
 import { generateKeyPairSync, randomBytes, randomUUID } from "node:crypto";
-import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createConnection } from "node:net";
 import { join, resolve } from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
+import { checkIn, keepReceipt, readNotice } from "../../../packages/tend/src/installation.ts";
 
 const started = Date.now();
 const source = resolve(import.meta.dirname, "../../.."),
@@ -307,6 +309,49 @@ await until("The held place opening", 60, async () => ((await placeState()) === 
 const back = (await (await fetch(place)).text()).match(/class="button" href="([^"]+)"/)?.[1];
 if (!back?.startsWith(site) || !(await (await fetch(back)).text()).includes('maxlength="6"')) fail("the open place does not lead to the fixed step.");
 say(`Held place: Tend saw ${fixPull.head?.slice(0, 7)} live, and the same link now opens the fixed step: ${back}`);
+
+// 11. Commit recall: three installed copies of the site each keep a receipt. Two run the commit whose code field stops
+// everyone and one already runs the fix. The owner recalls that commit; only the two are asked, and their owner updates
+// them.
+const faulty = git(clone, "rev-parse", "HEAD"),
+  repaired = fixPull.head ?? fail("the fix has no commit.");
+function install(folder: string, commit: string) {
+  git(folder, "checkout", "-q", "--detach", commit);
+  keepReceipt(folder, "Acme signup page", commit);
+}
+const copies: { name: string; folder: string; report: string }[] = [];
+for (const [name, commit] of [["north", faulty], ["south", faulty], ["west", repaired]] as const) {
+  const folder = join(home, "installations", name);
+  rmSync(folder, { recursive: true, force: true });
+  mkdirSync(join(home, "installations"), { recursive: true });
+  git(home, "clone", "-q", bare, folder);
+  install(folder, commit);
+  const { report } = await call<{ report: string }>("recalls", { op: "installation" });
+  copies.push({ name, folder, report });
+  if (await checkIn(folder, report)) fail(`the ${name} copy heard of a recall before there was one.`);
+}
+say(`Commit recall: three installed copies keep a receipt and reported it: north and south run ${faulty.slice(0, 7)}, west runs ${repaired.slice(0, 7)}.`);
+type Recalled = { id: string; called: number; asked: number; repaired: number; refused: number; silent: number };
+const recall = await call<Recalled>("recalls", {
+  op: "recall",
+  commit: faulty,
+  fixedBy: repaired,
+  reason: "The code field takes five digits of a six-digit code, so nobody can finish signing up.",
+  condition: "The code field takes all six digits.",
+});
+say(`Commit recall: the owner recalled ${faulty.slice(0, 7)}; ${recall.called} copies carry it.`);
+const asked: typeof copies = [];
+for (const copy of copies) if (await checkIn(copy.folder, copy.report)) asked.push(copy);
+if (asked.map((c) => c.name).join() !== "north,south") fail(`the recall asked ${asked.map((c) => c.name).join(", ") || "no copy"} instead of north and south.`);
+say(`Commit recall: north and south were asked and shown why; west heard nothing. No copy was changed.`);
+for (const { name, folder, report } of asked) {
+  install(folder, readNotice(folder)!.fixedBy);
+  if (!readFileSync(join(folder, "index.html"), "utf8").includes('maxlength="6"')) fail(`the ${name} copy still takes five digits.`);
+  if (await checkIn(folder, report)) fail(`the ${name} copy is still asked after its repair.`);
+}
+const closed = (await call<{ recalls: Recalled[] }>("recalls")).recalls.find((r) => r.id === recall.id);
+if (closed?.asked !== 2 || closed.repaired !== 2 || closed.silent !== 0) fail(`the recall did not close: ${JSON.stringify(closed)}`);
+say(`Commit recall: their owner updated both, and both reported ${repaired.slice(0, 7)}: 2 asked, 2 repaired, 0 silent.`);
 
 console.log(`
 First agent run finished in ${elapsed()}.

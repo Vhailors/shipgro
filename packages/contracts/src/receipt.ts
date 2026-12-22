@@ -19,3 +19,33 @@ export const ShipReceipt = z.strictObject({
   publishedAt: z.iso.datetime(),
 });
 export type ShipReceipt = z.infer<typeof ShipReceipt>;
+
+const Commit = z.string().regex(/^[a-f0-9]{40}$/);
+/** What one installed copy of a product keeps beside itself: the commit it was built from and when it was put there. */
+export const InstallReceipt = z.strictObject({
+  version: z.literal(1),
+  product: z.string().min(1).max(200),
+  commit: Commit,
+  installedAt: z.iso.datetime(),
+});
+export type InstallReceipt = z.infer<typeof InstallReceipt>;
+/** A maker's call to every copy built from one commit. condition is what must be true once a copy runs fixedBy. */
+export const Recall = z.strictObject({
+  version: z.literal(1),
+  id: z.uuid(),
+  commit: Commit,
+  fixedBy: Commit,
+  reason: z.string().min(1).max(500),
+  condition: z.string().min(1).max(500),
+  at: z.iso.datetime(),
+});
+export type Recall = z.infer<typeof Recall>;
+/** What a copy sends its maker: its receipt and, when its owner declines a recall, why. */
+export const InstallReport = z.strictObject({
+  receipt: InstallReceipt,
+  refuse: z.strictObject({ recall: z.uuid(), reason: z.string().trim().min(1).max(500) }).optional(),
+});
+export type InstallReport = z.infer<typeof InstallReport>;
+/** The maker's answer to a report: the recall of the commit that copy runs, or null, whatever else is recalled. */
+export const InstallAnswer = z.strictObject({ recall: Recall.nullable() });
+export type InstallAnswer = z.infer<typeof InstallAnswer>;
