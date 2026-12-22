@@ -375,3 +375,12 @@ export type RemovalCheck = z.infer<typeof RemovalCheck>;
 /** A change on loan with every test of its removal, oldest first. */
 export const LoanedChange = z.strictObject({ change: Id, title: z.string(), loan: Loan, checks: z.array(RemovalCheck) });
 export type LoanedChange = z.infer<typeof LoanedChange>;
+const StepKey = z.string().regex(/^[A-Za-z0-9_-]{32}$/);
+/** Lets a site's visitors hold their place at one step, or names the change that fixes the step. */
+export const PlaceCommand = z.discriminatedUnion("op", [
+  z.strictObject({ op: z.literal("step"), title: z.string().trim().min(1).max(120), url: z.string().max(2000) }),
+  z.strictObject({ op: z.literal("fix"), step: StepKey, change: Id }),
+]);
+/** hold is the address the site's Hold my place button posts to; it names the step and nothing else. */
+export const HeldStep = z.strictObject({ key: StepKey, title: z.string(), url: z.url(), hold: z.url(), fix: Id.nullable() });
+export type HeldStep = z.infer<typeof HeldStep>;

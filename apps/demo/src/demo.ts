@@ -3,8 +3,9 @@
 // through Build (a scripted agent as planner, builder, reviewer and tester), Ship it (a draft pull request on the local
 // Git server), Tend (the pull request's commit check, then a promotion to the local preview) and Grow (the released
 // page's audit and a campaign draft). That change goes out on loan, so the demo then merges it and three more and shows
-// the engine keeping its removal working. It prints the project room's link. It imports only Node, so the host needs no
-// installed packages: Docker, Git and Node run it.
+// the engine keeping its removal working. Last, a visitor whom the site's own fault stopped holds their place there, and
+// their private link opens the step again once Tend sees the fix live. It prints the project room's link. It imports
+// only Node, so the host needs no installed packages: Docker, Git and Node run it.
 import { execFileSync, spawnSync } from "node:child_process";
 import { generateKeyPairSync, randomBytes, randomUUID } from "node:crypto";
 import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
@@ -20,6 +21,8 @@ const source = resolve(import.meta.dirname, "../../.."),
   api = "http://localhost:18080",
   room = `http://localhost:18081/projects/${project}?tenant=${tenant}`,
   forgePages = "http://localhost:18083",
+  // The same server by address: held places accept only a loopback address in place of a public site.
+  site = "http://127.0.0.1:18083/site",
   composeArgs = ["compose", "-p", "loop-demo", "-f", join(source, "compose.yaml"), "-f", join(source, "compose.demo.yaml"), "--profile", "runner"];
 
 const elapsed = () => `${Math.round((Date.now() - started) / 1000)}s`;
@@ -92,14 +95,15 @@ if (!existsSync(clone)) {
   git(clone, "commit", "-q", "-m", "Acme signup page");
   git(clone, "push", "-q", "origin", "HEAD:master");
 }
-// An earlier run merged its changes, so the site goes back to its first page. The engine then finds nothing left of the
-// earlier loan and stops testing its removal.
+// An earlier run merged and deployed its changes, so the site goes back to its first page. The engine then finds nothing
+// left of the earlier loan and stops testing its removal.
 git(clone, "pull", "-q", "--ff-only", "origin", "master");
 for (const file of ["index.html", "check.sh"]) copyFileSync(join(source, "apps/demo/site", file), join(clone, file));
 if (git(clone, "status", "--porcelain")) {
   git(clone, "commit", "-q", "-a", "-m", "Start the demo site over");
   git(clone, "push", "-q", "origin", "HEAD:master");
 }
+git(bare, "update-ref", "-d", "refs/site/deployed");
 mkdirSync(join(home, "state"), { recursive: true, mode: 0o700 });
 copyFileSync(join(source, "apps/demo/agent.sh"), join(home, "agent"));
 chmodSync(join(home, "agent"), 0o755);
@@ -167,6 +171,14 @@ const runner = await until("The runner pairing", 120, async () => {
 });
 say(`The runner is paired and qualified the scripted agent in its sandbox (Codex: ${runner.roster!.Codex}, Claude Code: ${runner.roster!["Claude Code"]}).`);
 await call("tend", { op: "connect", installation: 1, repository: 1 });
+// The site's own Hold my place button, as its owner would add it: Tend learns the live address, the step gets a hold
+// address, and that address goes into the page.
+await call("tend", { op: "target", url: "https://demo-site.test/site" });
+type Step = { key: string; hold: string; fix: string | null };
+const step = await call<Step>("places", { op: "step", title: "Confirm your email", url: site });
+writeFileSync(join(clone, "index.html"), readFileSync(join(clone, "index.html"), "utf8").replace("HOLD_ADDRESS", step.hold));
+git(clone, "commit", "-q", "-a", "-m", "Let a stopped visitor hold their place");
+git(clone, "push", "-q", "origin", "HEAD:master");
 const agents = { planner: "scripted", builder: "scripted", reviewer: "scripted", tester: "scripted" };
 type RunEvent = { sequence: number; type: string; data: Record<string, any> };
 type RunState = { cursor: { status: string }; events: RunEvent[] };
@@ -211,10 +223,14 @@ async function ship({ change, saved }: { change: string; saved: Saved }) {
 }
 type Check = { head: string | null; state: "passed" | "failed" | "gone"; artifact: string | null; sha256: string | null; added: number; removed: number; repairs: number; reason: string | null };
 const checksOf = async (change: string) => (await call<{ change: string; checks: Check[] }[]>("loans")).find((l) => l.change === change)!.checks;
-/** Merges a pull request as a person would on its page, then brings the runner's clone up to date as its operator would. */
+/** Presses a button of a pull request's page, as a person would. */
+async function press(number: number | null, button: "merge" | "deploy") {
+  const r = await fetch(`${forgePages}/acme/demo-site/pull/${number}/${button}`, { method: "POST", redirect: "manual" });
+  if (r.status !== 303) fail(`the ${button} of pull request #${number} answered ${r.status}.`);
+}
+/** Merges a pull request, then brings the runner's clone up to date as its operator would. */
 async function merge(number: number | null) {
-  const r = await fetch(`${forgePages}/acme/demo-site/pull/${number}/merge`, { method: "POST", redirect: "manual" });
-  if (r.status !== 303) fail(`merging pull request #${number} answered ${r.status}.`);
+  await press(number, "merge");
   git(clone, "pull", "-q", "--ff-only", "origin", "master");
   const head = git(clone, "rev-parse", "HEAD");
   say(`Merged pull request #${number}; the site is now at ${head.slice(0, 7)}.`);
@@ -268,12 +284,38 @@ execFileSync("git", ["-C", clone, "apply", "--check", "-"], { input: removal });
 say(`Return date: the diff that returns the change today, for an owner to approve by ${due}:`);
 console.log(removal.trimEnd().replace(/^/gm, "    "));
 
+// 10. Held place: the site's code field takes only five digits of a six-digit code, so its last step stops everyone. A
+// visitor holds their place there, the fix is built, shipped and deployed, and the same link then opens the step.
+const pageNow = await (await fetch(site)).text();
+const button = pageNow.match(/action="([^"]+\/hold\/[^"]+)"/)?.[1] ?? fail("the demo site has no Hold my place button.");
+const pressed = await fetch(button, { method: "POST", headers: { origin: new URL(site).origin }, redirect: "manual" });
+const place = pressed.headers.get("location") ?? fail(`Hold my place answered ${pressed.status}.`);
+const placeState = async () => (await (await fetch(place)).text()).match(/data-state="(\w+)"/)?.[1];
+if ((await placeState()) !== "held") fail("the new place is not held.");
+say(`Held place: the site's last step takes five digits of a six-digit code. A stopped visitor held their place there; their private link: ${place}`);
+say(`  Be a visitor yourself: open ${site} now, sign up until you are stopped, and press Hold my place.`);
+const fix = await build("Take all six digits of the code", undefined, false);
+await call("places", { op: "fix", step: step.key, change: fix.change });
+const fixPull = await ship(fix);
+const before = await call<{ version: number }>("tend");
+const live = await call<{ approval: { id: string } }>("tend", { op: "approve", version: before.version, kind: "promote", change: `pulls/${fixPull.number}`, projectChange: fix.change, template: "signup", live: true });
+await call("tend", { op: "execute", id: live.approval.id });
+if ((await placeState()) !== "held") fail("the place opened before its fix was live.");
+say(`Tend: approved the fix at ${fixPull.head?.slice(0, 7)} and is watching the site for that commit; the place is still held.`);
+await press(fixPull.number, "deploy");
+await until("The held place opening", 60, async () => ((await placeState()) === "open" ? true : undefined));
+const back = (await (await fetch(place)).text()).match(/class="button" href="([^"]+)"/)?.[1];
+if (!back?.startsWith(site) || !(await (await fetch(back)).text()).includes('maxlength="6"')) fail("the open place does not lead to the fixed step.");
+say(`Held place: Tend saw ${fixPull.head?.slice(0, 7)} live, and the same link now opens the fixed step: ${back}`);
+
 console.log(`
 First agent run finished in ${elapsed()}.
 
   Project room   ${room}
                  sign in first at ${api}/login as preview / local-preview-only
   Pull request   ${forgePages}/acme/demo-site/pull/${pull.number}
+  Held place     ${place}
+                 a place you held yourself opens from its own link, in the browser where you held it
 
 The agent was scripted, ran no model and reached no host. To run Codex or Claude Code instead, see the README.
 Stop the demo with: npm run demo -- stop

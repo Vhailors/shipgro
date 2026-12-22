@@ -11,13 +11,14 @@ git clone <this repository> shipgro && cd shipgro
 npm run demo
 ```
 
-`npm run demo` starts the whole stack with a paired runner, then takes one change of a small demo site through every stage, merges three more on top of it and prints what each step did:
+`npm run demo` starts the whole stack with a paired runner, then takes one change of a small demo site through every stage, merges three more on top of it, lets a stopped visitor back in, and prints what each step did:
 
 1. **Build.** A scripted agent plays planner, builder, reviewer and tester, each step in its own sandbox. Its first build leaves the page's description empty, so the tester fails and the run sends the work back to the builder as Repair 1 of 2; after the repair both checks pass. The change is on loan, so the tester also passes the page with the change taken out again before the run waits at its approval gate. It runs no model and its sandbox may reach no host, which each step's containment receipt shows.
 2. **Ship it.** The approved diff becomes a draft pull request on a local Git server that answers the part of GitHub's API that Ship it uses.
 3. **Tend.** That server runs the pull request's commit check (the page has a title and no empty description) and reports it as a GitHub check run would. Tend sees it pass, and the demo promotes the pull request's head to the local preview.
 4. **Grow.** Grow audits the released page and drafts a campaign brief that cites the audit.
-5. **Return date.** The demo merges the pull request, then three later changes, each built and shipped the same way. After every merge the engine tests by itself that the first change can still be taken out. The third later change rewords the line the first one added, so the builder reworks the removal. The demo ends by printing the diff that would return the change.
+5. **Return date.** The demo merges the pull request, then three later changes, each built and shipped the same way. After every merge the engine tests by itself that the first change can still be taken out. The third later change rewords the line the first one added, so the builder reworks the removal. The demo then prints the diff that would return the change.
+6. **Held place.** The site's code field takes only five digits of a six-digit code, so its last step stops everyone. A visitor holds their place there and gets a private link. The fix is built, shipped and deployed, and once Tend sees its commit live the same link opens the step. To be that visitor yourself, open http://127.0.0.1:18083/site when the demo says so and press **Hold my place** after the page stops you.
 
 It ends with the project room's link, `http://localhost:18081/projects/dddddddd-dddd-4ddd-addd-dddddddddddd?tenant=aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa`. Sign in first at http://localhost:18080/login as `preview` / `local-preview-only`. The pull request's page is at http://localhost:18083. Run `npm run demo` again for another change; `npm run demo -- stop` stops the stack and keeps its data.
 
@@ -59,6 +60,17 @@ An owner or operator can run a change through four roles, planner, builder, revi
 
 A change can go out with a promise and a due date: add `"loan": {"measure": "visits from search a week", "target": 40, "due": "2027-01-31", "missed": "return"}` to the `change.create` command (`POST /projects/<tenant>/<project>/commands`); `missed` is `return` or `extend`. Its engine run then also tests the project with the change taken out again, and Ship it takes only a diff whose removal passed. Once its pull request is merged, the engine tests the removal at every commit `RUNNER_REPO` moves to, and has the builder rework it when a later change touched the same lines. Pull merges into that clone yourself; the runner does not fetch. The runner needs Git 2.45 or later for this. `GET /projects/<tenant>/<project>/loans` lists each loan with every test of its removal and the artifact holding the newest one. When a removal stops working, the room's review thread says so at that commit. Nothing is taken out automatically, and nothing measures the promise or reminds you of the date yet. ADR 0009 records the design.
 
+### Held places
+
+A visitor whom a fault on your site stops can hold their place and come back once the fix is live. Set the project's live release URL in Tend first; the step must be on the same site.
+
+1. Add the step: `POST /projects/<tenant>/<project>/places` with `{"op": "step", "title": "Confirm your email", "url": "https://example.com/signup"}`. The answer's `hold` is the address your button posts to and its `key` names the step.
+2. Put the button on the page as a plain form, `<form action="<hold>" method="post"><button>Hold my place</button></form>`, and keep what the visitor typed in their browser when it is sent. The visitor lands on their private link.
+3. Name the fix: `{"op": "fix", "step": "<key>", "change": "<change>"}` on the same route. Promote its pull request in live mode with that change selected as the project change. When Tend sees the approved commit live, every place at the step opens.
+4. The link then returns the visitor to your page with `?place=open`, where the page restores what it kept. `?place=gone` means they let the place go, and the page deletes it. `apps/demo/site/index.html` does both.
+
+Shipgro stores the step and each place's dates, never what was typed. A place ends after 30 days. `GET` on the same route lists the project's steps. ADR 0010 records the boundary.
+
 ## Ship receipts
 
 A ship receipt is a page for one change that anyone with its link can open without signing in. In the project room's Grow world, an owner or operator can publish one for a campaign whose post is published and whose release is still the active, healthy one. The page at `/r/<token>` on the API's `PUBLIC_LINK_ORIGIN` (falling back to `PUBLIC_ORIGIN`) shows the change title, commit, check results, release digest, release health, post link, consented visits within seven days (or not measured) and the proposed next task. `/r/<token>/image.png` is a 1200 by 630 share picture with the same values; it leaves out characters its bundled font lacks, such as emoji, rather than fetch fonts from outside. Revoking makes both return not found; publishing again creates a new link. The room logs who published or revoked and when.
@@ -77,10 +89,10 @@ Tend observes a live release; it never deploys one. In the project room's Tend w
 
 ## Run a live loop
 
-A live loop lets three paths of a private installation answer the internet: GitHub deliveries to Tend, campaign visits and ship receipts. Sign-in, the project room, the runner and everything else stay on the owner's machine. ADR 0005 records the boundary.
+A live loop lets a few paths of a private installation answer the internet: GitHub deliveries to Tend, campaign visits, ship receipts and held places. Sign-in, the project room, the runner and everything else stay on the owner's machine. ADR 0005 records the boundary.
 
-- `PUBLIC_LISTEN_PORT` opens a second listener in the API that answers only `POST /hooks/github`, `GET` and `POST /visit/<id>`, and `GET /r/<token>` with its picture, and 404 to everything else.
-- `PUBLIC_LINK_ORIGIN`, an HTTPS domain without a port, is where visit links and receipt URLs point, and the only origin the visit form accepts. Sign-in and cookies stay on `PUBLIC_ORIGIN`. Unset, links use `PUBLIC_ORIGIN`.
+- `PUBLIC_LISTEN_PORT` opens a second listener in the API that answers only `POST /hooks/github`, `GET` and `POST /visit/<id>`, `GET /r/<token>` with its picture, `POST /hold/<key>`, and `GET` and `POST /place/<token>`, and 404 to everything else.
+- `PUBLIC_LINK_ORIGIN`, an HTTPS domain without a port, is where visit links, receipt URLs and held places point, and the only origin the visit form accepts. Sign-in and cookies stay on `PUBLIC_ORIGIN`. Unset, links use `PUBLIC_ORIGIN`.
 
 In Compose, setting `PUBLIC_LINK_ORIGIN` in your shell opens the listener on `127.0.0.1:18082`, and the `live` profile adds `publisher`, the Grow worker that posts scheduled campaigns. Compose passes these settings from your shell when they are set, and leaves them unset otherwise:
 

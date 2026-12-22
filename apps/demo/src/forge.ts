@@ -2,9 +2,11 @@
 // Ship it uses (App installation tokens, the repository, pull requests), so a first run needs no GitHub account. It
 // runs a commit check on each pull request's head and reports it to Tend as GitHub would, as a signed check_run
 // delivery, merges a pull request when a person presses Merge on its page, which it reports the same way, and serves the
-// release preview Tend and Grow read. It runs in the API's network namespace
+// release preview Tend and Grow read. It also hosts the demo site itself and, as GitHub and a domain's DNS would, tells
+// Tend which commit is live there and that the project owns the domain. It runs in the API's network namespace
 // (compose.demo.yaml), where the API reaches it on 127.0.0.1 as its loopback-only settings require. It imports only
 // Node and Tend's preview pages, so it needs no installed packages.
+import { createSocket } from "node:dgram";
 import { createHash, createHmac, createPublicKey, randomBytes, randomUUID, verify } from "node:crypto";
 import { execFile, spawn } from "node:child_process";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
@@ -26,6 +28,8 @@ const root = env.FORGE_ROOT ?? "/forge",
   checkApp = Number(env.TEND_CHECK_APP),
   checkName = env.TEND_CHECK_NAME ?? "",
   secret = env.TEND_WEBHOOK_SECRET ?? "",
+  domain = env.FORGE_SITE_DOMAIN ?? "",
+  owned = `project=${env.TEND_TENANT}/${env.TEND_PROJECT}`,
   hook = env.FORGE_HOOK_URL ?? "http://127.0.0.1:8080/hooks/github",
   publicKey = createPublicKey(await readFile(env.FORGE_APP_PUBLIC_KEY ?? join(root, "app.pub"), "utf8"));
 if (!app || !(installation > 0) || !(repository > 0) || !(checkApp > 0) || !checkName || secret.length < 32)
@@ -41,6 +45,8 @@ const tokens = new Map<string, number>();
 
 const git = async (...args: string[]) => (await promisify(execFile)("git", ["-C", bare, ...args], { maxBuffer: 1 << 20 })).stdout.trim();
 const headOf = (branch: string) => git("rev-parse", "--verify", "refs/heads/" + branch).catch(() => null);
+/** The commit the demo site serves: the last one a person deployed or merged, or else the default branch. */
+const deployed = async () => (await git("rev-parse", "--verify", "refs/site/deployed").catch(() => null)) ?? git("rev-parse", "--verify", "refs/heads/master");
 const escape = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const send = (res: ServerResponse, status: number, data: unknown) =>
   void res.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify(data));
@@ -142,6 +148,7 @@ async function merge(p: Pull) {
   const commit = await git(...person, "commit-tree", tree, "-p", onto, "-p", head, "-m", `Merge pull request #${p.number}: ${p.title}`);
   // The old value guards against a push that landed since it was read.
   await git("update-ref", "refs/heads/" + p.base, commit, onto);
+  await git("update-ref", "refs/site/deployed", commit);
   p.merged = { at: new Date().toISOString(), commit, head };
   await persist();
   await deliver("pull_request", { action: "closed", pull_request: await view(p) });
@@ -193,8 +200,9 @@ async function pullPage(p: Pull) {
 <h1>${escape(p.title)} <small>#${p.number}</small></h1>
 <p><span class="tag">${p.merged ? "Merged" : "Draft"}</span> <code>${escape(p.head)}</code> into <code>${escape(p.base)}</code> at <code>${v.head.sha}</code></p>
 <p>${escape(p.body)}</p><h2>Checks</h2><p>${escape(check)}</p><h2>Changes</h2><pre>${escape(diff)}</pre>
-${p.merged ? `<p>Merged as <code>${p.merged.commit}</code>.</p>` : `<form method="post" action="/${full}/pull/${p.number}/merge"><button>Merge</button></form>`}
-<p>Only a person merges here; ShipGro never does.</p>`;
+${p.merged ? `<p>Merged as <code>${p.merged.commit}</code>.</p>` : `<form method="post" action="/${full}/pull/${p.number}/merge"><button>Merge</button></form>
+<form method="post" action="/${full}/pull/${p.number}/deploy"><button>Deploy this commit to the demo site</button></form>`}
+<p>Only a person merges or deploys here; ShipGro never does.</p>`;
 }
 
 createServer(async (req, res) => {
@@ -207,6 +215,10 @@ createServer(async (req, res) => {
       return void (t ? res.writeHead(200, { "content-type": "text/plain" }).end(templates[t]) : res.writeHead(404).end());
     }
     if (path.startsWith(`/${full}.git/`)) return smartHttp(req, res, url);
+    if (req.method === "GET" && path === "/site") {
+      const sha = await deployed();
+      return void res.writeHead(200, { "content-type": "text/html;charset=utf-8", "cache-control": "no-store", "x-release-sha": sha }).end(await git("show", sha + ":index.html"));
+    }
     if (req.method === "GET" && path === "/") {
       const rows = await Promise.all(pulls.map(async (p) => `<li><a href="/${full}/pull/${p.number}">#${p.number} ${escape(p.title)}</a> · ${p.merged ? "merged" : "draft"} · ${escape(p.check?.conclusion ?? "no check yet")}</li>`));
       return void res.writeHead(200, { "content-type": "text/html" }).end(`<!doctype html><meta charset="utf-8"><title>${full}</title><h1>${full}</h1><p>Pull requests on the demo's local Git server.</p><ul>${rows.join("") || "<li>None yet</li>"}</ul>`);
@@ -215,6 +227,15 @@ createServer(async (req, res) => {
     if (req.method === "GET" && pageMatch) {
       const p = pulls.find((x) => x.number === Number(pageMatch[1]));
       return void (p ? res.writeHead(200, { "content-type": "text/html" }).end(await pullPage(p)) : res.writeHead(404).end());
+    }
+    const deployMatch = path.match(new RegExp(`^/${full}/pull/(\\d+)/deploy$`));
+    if (req.method === "POST" && deployMatch) {
+      if (req.headers.origin && req.headers.origin !== page) return void res.writeHead(403).end();
+      const p = pulls.find((x) => x.number === Number(deployMatch[1])),
+        head = p && !p.merged && (await headOf(p.head));
+      if (!head) return void res.writeHead(404).end();
+      await git("update-ref", "refs/site/deployed", head);
+      return void res.writeHead(303, { location: `/${full}/pull/${p!.number}` }).end();
     }
     const mergeMatch = path.match(new RegExp(`^/${full}/pull/(\\d+)/merge$`));
     if (req.method === "POST" && mergeMatch) {
@@ -264,3 +285,32 @@ createServer(async (req, res) => {
     if (!res.headersSent) send(res, 500, { message: "Server Error" });
   }
 }).listen(Number(env.FORGE_PORT ?? 8137), "0.0.0.0", () => console.log(`local Git server for ${full} on port ${env.FORGE_PORT ?? 8137}`));
+
+// The DNS answers Tend checks before it reads a live release: the demo site's domain has a public address, which Tend's
+// loopback stand-in setting then replaces with this server, and its TXT record names the project that owns it.
+const dns = createSocket("udp4");
+dns.on("message", (query, from) => {
+  const labels: string[] = [];
+  let at = 12;
+  while (query[at]) {
+    labels.push(query.toString("latin1", at + 1, at + 1 + query[at]!));
+    at += query[at]! + 1;
+  }
+  const asked = labels.join(".").toLowerCase(),
+    type = query.readUInt16BE(at + 1),
+    data =
+      asked === domain && type === 1
+        ? Buffer.from([93, 184, 215, 14])
+        : asked === "_shipgro." + domain && type === 16
+          ? Buffer.concat([Buffer.from([owned.length]), Buffer.from(owned)])
+          : undefined;
+  const header = Buffer.alloc(12);
+  header.writeUInt16BE(query.readUInt16BE(0), 0);
+  header.writeUInt16BE(asked.endsWith(domain) ? 0x8180 : 0x8183, 2);
+  header.writeUInt16BE(1, 4);
+  header.writeUInt16BE(data ? 1 : 0, 6);
+  // The answer's name points back at the question's, at byte 12; then type, class IN, 30 seconds and the length.
+  const answer = data ? [Buffer.from([0xc0, 12, 0, type, 0, 1, 0, 0, 0, 30, 0, data.length]), data] : [];
+  dns.send(Buffer.concat([header, query.subarray(12, at + 5), ...answer]), from.port, from.address);
+});
+if (domain) dns.bind(5300, "127.0.0.1");

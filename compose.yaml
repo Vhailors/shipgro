@@ -60,7 +60,7 @@ services:
       bucket: {condition: service_completed_successfully}
       identity: {condition: service_started}
     command: node --import ./apps/api/src/instrument.ts apps/api/src/projects.ts
-    # 18082 is the three-path public listener; it answers only while PUBLIC_LINK_ORIGIN is set (README, Run a live loop).
+    # 18082 is the public listener, which answers a few paths only; it answers only while PUBLIC_LINK_ORIGIN is set (README, Run a live loop).
     ports: ['127.0.0.1:18080:8080', '127.0.0.1:18082:8082']
     healthcheck:
       test: [CMD, node, -e, "Promise.all([fetch('http://127.0.0.1:8080/readyz'),fetch('http://identity:8080/realms/loop/.well-known/openid-configuration')]).then(([a,b])=>process.exit(a.status===200&&b.ok?0:1))"]
