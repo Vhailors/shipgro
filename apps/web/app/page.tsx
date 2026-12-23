@@ -7,6 +7,8 @@ import { PlayControls, RelayNext, RelayPlayer, RelayProvider, RelayStage } from 
 import { Reveal } from "./worlds/Reveal";
 import { Brand, displayName, sourceUrl } from "./worlds/Brand";
 import { Homecoming } from "./worlds/Homecoming";
+import { RealRun } from "./worlds/RealRun";
+import { RunIt } from "./worlds/RunIt";
 import { SiteFooter } from "./worlds/SiteFooter";
 import { description, maker, pageMetadata, siteUrl } from "./site";
 
@@ -156,8 +158,8 @@ export default function Home() {
         <header className="sample-header">
           <div className="w-build"><Brand /></div>
           <div className="w-tend">
-            <strong>{t.change.title}</strong>
-            <small>Private preview · Synthetic sample · Read only{source && <> · <a href={source}>Source</a></>}</small>
+            <strong>Example: {t.change.title}</strong>
+            <small>Open source · Runs on your machine · <a href="#run">Run it yourself</a></small>
           </div>
           <div className="w-grow"><PlayControls /></div>
         </header>
@@ -239,7 +241,7 @@ export default function Home() {
         ))}
         {row("apps", (w) => (
           <section id={w} tabIndex={-1} aria-labelledby={`apps-${w}`}>
-            <p className="wl">{worlds[w].name} / {w === "tend" ? "Sample release 014" : "Synthetic sample"} · Read only</p>
+            <p className="wl">{worlds[w].name} / Example · {w === "tend" ? "Sample release 014" : "Sample data"}</p>
             {w === "build" && (
               <>
                 <h3 className="h h2" id="apps-build" data-reveal="rise">
@@ -367,11 +369,15 @@ export default function Home() {
                 }[w]
               }
             </span>
-            {w === "grow" && <span>Synthetic sample. Private preview.</span>}
+            {w === "grow" && <span>An example with sample data.</span>}
           </>
         ))}
         </RelayProvider>
       </Split>
+      <div className="own">
+        <RealRun />
+        <RunIt name={name} source={source} />
+      </div>
     </main>
     <SiteFooter />
     </>

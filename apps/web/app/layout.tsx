@@ -8,7 +8,7 @@ import { description, searchable, shareImage, siteUrl } from "./site";
 const site = siteUrl();
 export const metadata: Metadata = {
   ...(site ? { metadataBase: new URL(site) } : {}),
-  title: `${displayName()} · Private preview`,
+  title: `${displayName()} · Open source, runs on your machine`,
   description,
   twitter: { card: "summary_large_image", images: [shareImage] },
   robots: searchable() ? undefined : { index: false, follow: false },

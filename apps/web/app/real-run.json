@@ -1,0 +1,286 @@
+{
+  "command": "npm run demo",
+  "commit": "62429423dca15d8c88f21b7713b9078250dd3ee7",
+  "date": "2026-12-23",
+  "agent": "scripted",
+  "model": null,
+  "seconds": {
+    "setup": 155,
+    "total": 242
+  },
+  "change": "Describe the signup page for search results",
+  "steps": [
+    {
+      "at": 2.1,
+      "who": "Planner",
+      "did": "Add a meta description to the head of index.html, right after its title."
+    },
+    {
+      "at": 4.1,
+      "who": "Builder",
+      "did": "Saved a diff of 325 bytes."
+    },
+    {
+      "at": 6.4,
+      "who": "Tester",
+      "did": "index.html has an empty description.",
+      "result": "failed"
+    },
+    {
+      "at": 7.8,
+      "who": "Builder",
+      "did": "Repair 1 of 2, from the tester's verdict: 513 bytes."
+    },
+    {
+      "at": 8.9,
+      "who": "Reviewer and tester",
+      "did": "The planned change and nothing else; index.html passes its checks.",
+      "result": "passed"
+    },
+    {
+      "at": 12.3,
+      "who": "Failure report",
+      "did": "Tried its predictions in a sandbox. One came true: a description of 188 characters is cut off in search results.",
+      "result": "failed"
+    },
+    {
+      "at": 13.4,
+      "who": "Builder",
+      "did": "Repair 1 of 2, from the predicted failure: 390 bytes."
+    },
+    {
+      "at": 14.8,
+      "who": "Reviewer and tester",
+      "did": "The planned change and nothing else; index.html passes its checks.",
+      "result": "passed"
+    },
+    {
+      "at": 16.1,
+      "who": "Failure report",
+      "did": "Neither failure it could try came true again. A third could not be tested in a sandbox.",
+      "result": "passed"
+    },
+    {
+      "at": 17.2,
+      "who": "Tester",
+      "did": "The page also passes with the change taken out again.",
+      "result": "passed"
+    },
+    {
+      "at": 17.3,
+      "who": "Approval",
+      "did": "The demo approved the run at its gate, as the project's owner."
+    },
+    {
+      "at": 17.7,
+      "who": "Ship it",
+      "did": "Opened draft pull request #1 at ffefcb4 on the local Git server."
+    },
+    {
+      "at": 17.7,
+      "who": "Tend",
+      "did": "Saw the commit check page-meta pass on ffefcb4.",
+      "result": "passed"
+    },
+    {
+      "at": 18.3,
+      "who": "Tend",
+      "did": "Promoted that commit to the local preview, which answered HTTP 200.",
+      "result": "passed"
+    }
+  ],
+  "receipts": [
+    {
+      "at": 2.1,
+      "role": "planner",
+      "agent": "scripted",
+      "seconds": 1.3,
+      "allowedHosts": [],
+      "refused": [],
+      "redactedFiles": [],
+      "diff": null,
+      "image": "sha256:da569d43a16b0fb87cfd57abdbf55e8bf7175a19683ebca4328bbddb68061a4c"
+    },
+    {
+      "at": 3.8,
+      "role": "builder",
+      "agent": "scripted",
+      "seconds": 1.3,
+      "allowedHosts": [],
+      "refused": [],
+      "redactedFiles": [],
+      "diff": {
+        "bytes": 325,
+        "sha256": "b02db4e50a4144274dedf21c875a7e62002498f657c970eaad8bf68115abd0e7"
+      },
+      "image": "sha256:da569d43a16b0fb87cfd57abdbf55e8bf7175a19683ebca4328bbddb68061a4c"
+    },
+    {
+      "at": 6.4,
+      "role": "tester",
+      "agent": "scripted",
+      "seconds": 1.5,
+      "allowedHosts": [],
+      "refused": [],
+      "redactedFiles": [],
+      "diff": null,
+      "image": "sha256:da569d43a16b0fb87cfd57abdbf55e8bf7175a19683ebca4328bbddb68061a4c"
+    },
+    {
+      "at": 6.4,
+      "role": "reviewer",
+      "agent": "scripted",
+      "seconds": 1.5,
+      "allowedHosts": [],
+      "refused": [],
+      "redactedFiles": [],
+      "diff": null,
+      "image": "sha256:da569d43a16b0fb87cfd57abdbf55e8bf7175a19683ebca4328bbddb68061a4c"
+    },
+    {
+      "at": 7.7,
+      "role": "builder",
+      "agent": "scripted",
+      "seconds": 0.7,
+      "allowedHosts": [],
+      "refused": [],
+      "redactedFiles": [],
+      "diff": {
+        "bytes": 513,
+        "sha256": "71c156f26ecadbecfc8413190692ff74a3296e9f2eea9b2c67566b0074b7833a"
+      },
+      "image": "sha256:da569d43a16b0fb87cfd57abdbf55e8bf7175a19683ebca4328bbddb68061a4c"
+    },
+    {
+      "at": 8.9,
+      "role": "reviewer",
+      "agent": "scripted",
+      "seconds": 0.7,
+      "allowedHosts": [],
+      "refused": [],
+      "redactedFiles": [],
+      "diff": null,
+      "image": "sha256:da569d43a16b0fb87cfd57abdbf55e8bf7175a19683ebca4328bbddb68061a4c"
+    },
+    {
+      "at": 8.9,
+      "role": "tester",
+      "agent": "scripted",
+      "seconds": 0.7,
+      "allowedHosts": [],
+      "refused": [],
+      "redactedFiles": [],
+      "diff": null,
+      "image": "sha256:da569d43a16b0fb87cfd57abdbf55e8bf7175a19683ebca4328bbddb68061a4c"
+    },
+    {
+      "at": 10,
+      "role": "failure report",
+      "agent": "scripted",
+      "seconds": 0.6,
+      "allowedHosts": [],
+      "refused": [],
+      "redactedFiles": [],
+      "diff": null,
+      "image": "sha256:da569d43a16b0fb87cfd57abdbf55e8bf7175a19683ebca4328bbddb68061a4c"
+    },
+    {
+      "at": 11.3,
+      "role": "failure script",
+      "agent": null,
+      "seconds": 0.9,
+      "allowedHosts": [],
+      "refused": [],
+      "redactedFiles": [],
+      "diff": null,
+      "image": "sha256:da569d43a16b0fb87cfd57abdbf55e8bf7175a19683ebca4328bbddb68061a4c"
+    },
+    {
+      "at": 12.3,
+      "role": "failure script",
+      "agent": null,
+      "seconds": 0.6,
+      "allowedHosts": [],
+      "refused": [],
+      "redactedFiles": [],
+      "diff": null,
+      "image": "sha256:da569d43a16b0fb87cfd57abdbf55e8bf7175a19683ebca4328bbddb68061a4c"
+    },
+    {
+      "at": 13.4,
+      "role": "builder",
+      "agent": "scripted",
+      "seconds": 0.7,
+      "allowedHosts": [],
+      "refused": [],
+      "redactedFiles": [],
+      "diff": {
+        "bytes": 390,
+        "sha256": "bae97ce6fbb1ac3afac73f89f7f699bd81f422aa7431830b52cb5c0fb152f012"
+      },
+      "image": "sha256:da569d43a16b0fb87cfd57abdbf55e8bf7175a19683ebca4328bbddb68061a4c"
+    },
+    {
+      "at": 14.7,
+      "role": "tester",
+      "agent": "scripted",
+      "seconds": 0.7,
+      "allowedHosts": [],
+      "refused": [],
+      "redactedFiles": [],
+      "diff": null,
+      "image": "sha256:da569d43a16b0fb87cfd57abdbf55e8bf7175a19683ebca4328bbddb68061a4c"
+    },
+    {
+      "at": 14.8,
+      "role": "reviewer",
+      "agent": "scripted",
+      "seconds": 0.8,
+      "allowedHosts": [],
+      "refused": [],
+      "redactedFiles": [],
+      "diff": null,
+      "image": "sha256:da569d43a16b0fb87cfd57abdbf55e8bf7175a19683ebca4328bbddb68061a4c"
+    },
+    {
+      "at": 16.1,
+      "role": "failure script",
+      "agent": null,
+      "seconds": 0.8,
+      "allowedHosts": [],
+      "refused": [],
+      "redactedFiles": [],
+      "diff": null,
+      "image": "sha256:da569d43a16b0fb87cfd57abdbf55e8bf7175a19683ebca4328bbddb68061a4c"
+    },
+    {
+      "at": 17.2,
+      "role": "removal test",
+      "agent": "scripted",
+      "seconds": 0.6,
+      "allowedHosts": [],
+      "refused": [],
+      "redactedFiles": [],
+      "diff": null,
+      "image": "sha256:da569d43a16b0fb87cfd57abdbf55e8bf7175a19683ebca4328bbddb68061a4c"
+    }
+  ],
+  "diff": {
+    "sha256": "bae97ce6fbb1ac3afac73f89f7f699bd81f422aa7431830b52cb5c0fb152f012",
+    "bytes": 390,
+    "text": "diff --git a/index.html b/index.html\nindex f5059d4..c4bedf1 100644\n--- a/index.html\n+++ b/index.html\n@@ -3,6 +3,7 @@\n   <head>\n     <meta charset=\"utf-8\">\n     <title>Acme signup</title>\n+    <meta name=\"description\" content=\"Create an Acme account with your email address in under a minute.\">\n     <style>\n       * { box-sizing: border-box; }\n       [hidden] { display: none !important; }\n"
+  },
+  "pull": {
+    "number": 1,
+    "opened": "draft",
+    "repository": "acme/demo-site",
+    "server": "local Git server",
+    "head": "ffefcb494e54cb2e95f9982f0827ccffa488a5e6"
+  },
+  "tend": {
+    "check": "page-meta",
+    "result": "passed",
+    "commit": "ffefcb494e54cb2e95f9982f0827ccffa488a5e6",
+    "previewStatus": 200
+  }
+}

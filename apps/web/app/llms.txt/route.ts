@@ -1,4 +1,5 @@
 import { displayName, sourceUrl } from "../worlds/Brand";
+import run from "../real-run.json";
 import { description, maker, operator, siteUrl } from "../site";
 
 export const dynamic = "force-static";
@@ -11,7 +12,7 @@ export function GET() {
 
 > ${description}
 
-${displayName()} is a private preview made by ${maker.name} (${maker.url}). It is not a hosted service: a team runs it on its own machines. Every figure on this website is a labelled synthetic sample, not customer data.
+${displayName()} is open-source software made by ${maker.name} (${maker.url}). It is not a hosted service: a team runs it on its own machines. This website shows an example with labelled sample data, and the record of one real run of the demo on ${run.date}, whose agent was scripted and ran no model. Neither is customer data.
 
 One change passes through three parts, and a person approves every step that reaches the outside:
 
@@ -19,9 +20,20 @@ One change passes through three parts, and a person approves every step that rea
 - Tend: compares the approved commit with the commit the live page reports, and opens an incident when they differ.
 - Grow: drafts the launch post, and turns what visitors did into the next proposed task.
 
+## Run it yourself
+
+It needs Linux, Docker Engine with Compose 2.23.1 or later, Git, and Node 24 with npm. The demo needs no account or model. A first run takes about ten minutes or more.
+
+    git clone ${source ?? "<this repository>"} shipgro && cd shipgro
+    npm run demo
+
+With Codex or Claude Code in place of the scripted agent, each agent sends the code it works on to its own model host.
+
 ## Pages
 
-- [Walkthrough](${site}/): one sample change followed through Build, Tend and Grow
+- [Example](${site}/): one sample change followed through Build, Tend and Grow
+- [A real run](${site}/#real-run): the steps, sandbox receipts, diff, draft pull request and release check of one recorded demo run
+- [Run it yourself](${site}/#run): what it needs and the commands
 ${operator() ? `- [Privacy](${site}/privacy): what this website processes\n- [Terms](${site}/terms): the terms of this website\n` : ""}${source ? `\n## Source\n\n- [Repository](${source}): code, setup guide and product requirements, under AGPL-3.0\n` : ""}`;
   return new Response(text, { headers: { "content-type": "text/plain; charset=utf-8" } });
 }

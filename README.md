@@ -1,6 +1,6 @@
-# Private preview
+# ShipGro
 
-Follow a product change from implementation to release and feedback. The walkthrough is synthetic; it does not represent live customer activity.
+Follow a product change from implementation to release and feedback. ShipGro is open source and runs on your own machine; nobody hosts it for you. The example on its website is made up, and the run shown there is a recording of the demo below; neither represents customer activity.
 
 ## Quickstart: a first agent run
 
@@ -31,9 +31,9 @@ The demo's runner talks to the host's Docker through `/var/run/docker.sock`, so 
 
 The current product promise is in [`VISION.md`](VISION.md). Requirements and acceptance boundaries are in [`docs/PRD.md`](docs/PRD.md). Existing architecture decisions are recorded in [`docs/adr/`](docs/adr/), and the source-classified future-work checkpoint is [`docs/checkpoint.md`](docs/checkpoint.md).
 
-These records describe the private preview in this repository. They do not turn fixture evidence into live provider qualification or public-launch approval.
+These records describe the software in this repository. They do not turn fixture evidence into live provider qualification or public-launch approval.
 
-## Run the private preview
+## Run it on your machine
 
 From the source distribution, run `npm run selfhost` with Docker Compose 2.23.1+ and npm installed. Compose uses pinned images, installs locked dependencies, creates PostgreSQL and object storage, imports the local identity realm, and builds the web app. Open http://localhost:18081. The realm's `loop-demo` client takes the sample password directly, so local scripts such as `npm run demo` can sign in. Sign in at http://localhost:18080/login as `preview` / `local-preview-only`, then open http://localhost:18081/projects/bbbbbbbb-bbbb-4bbb-bbbb-bbbbbbbbbbbb?tenant=aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa. The ports and sample credentials are for a trusted laptop only. Never expose this configuration publicly.
 
@@ -98,7 +98,7 @@ When people install your product themselves, you can call one faulty commit back
 
 A ship receipt is a page for one change that anyone with its link can open without signing in. In the project room's Grow world, an owner or operator can publish one for a campaign whose post is published and whose release is still the active, healthy one. The page at `/r/<token>` on the API's `PUBLIC_LINK_ORIGIN` (falling back to `PUBLIC_ORIGIN`) shows the change title, commit, check results, release digest, release health, post link, consented visits within seven days (or not measured) and the proposed next task. `/r/<token>/image.png` is a 1200 by 630 share picture with the same values; it leaves out characters its bundled font lacks, such as emoji, rather than fetch fonts from outside. Revoking makes both return not found; publishing again creates a new link. The room logs who published or revoked and when.
 
-A receipt says live only when Tend observed its release on the project's live release URL (below); every other receipt is labeled sample. The footer uses `PREVIEW_DISPLAY_NAME` and names `npm run selfhost`; set `RECEIPT_SOURCE_URL` to the address of the source your installation runs, the public repository for an unmodified copy, which makes the footer say open source and link the source. A copy you changed and serve to others should link its own source, as the AGPL asks. `SOURCE_URL` does the same for the website, which then links Source in its header; both take only an HTTPS address. A receipt is public only to people who can reach this API, or its public listener when the owner opens one (below). ADR 0005 records the boundary.
+A receipt says live only when Tend observed its release on the project's live release URL (below); every other receipt is labeled sample. The footer uses `PREVIEW_DISPLAY_NAME` and names `npm run selfhost`; set `RECEIPT_SOURCE_URL` to the address of the source your installation runs, the public repository for an unmodified copy, which makes the footer say open source and link the source. A copy you changed and serve to others should link its own source, as the AGPL asks. `SOURCE_URL` does the same for the website, which then links the source and names it in the commands visitors copy; both take only an HTTPS address. A receipt is public only to people who can reach this API, or its public listener when the owner opens one (below). ADR 0005 records the boundary.
 
 ## Draft pull requests
 
@@ -172,10 +172,6 @@ Inspect usage and queue health locally: `docker compose exec worker node apps/wo
 
 The core is licensed under the GNU Affero General Public License, version 3 (`LICENSE`), and the receipt format under the MIT License (`packages/contracts/LICENSE-MIT`); `NOTICE` lists every part with its own licence, and ADR 0006 records the choice. Inventory dependencies from the lockfile and deployed images, review the sample film's provenance, keep the SIL Open Font License files in `apps/web/public/fonts` and `apps/mobile/assets/fonts` beside the fonts they cover, and retain every required license and notice before redistribution. Audit a source allowlist, unpacked package, generated bundles and all reachable Git refs separately; an ignored file is not proof that history is clean. `npm run scan:publish` checks the working copy for secrets, private host names, personal addresses, build tool names and files of unknown licence, and must pass before any export; it does not read Git history. Personal, account, host and tool names come from a private word list outside the tree, at `.git/info/publish-scan-words` or the file `PUBLISH_SCAN_WORDS` names, one word per line; without it the scan says those names were not checked. `CONTRIBUTING.md` gives the sign-off rule and where local tool folders belong. Ship source and its lockfile together; npm pack alone omits the lockfile. Build Next.js separately at each installation. The `.next/server` output contains real build-local preview signing and encryption keys and a Server Actions encryption key; never ship it as public source, a shared image or a downloadable bundle. Rebuild and invalidate the affected deployment if those files leave its trust boundary. Do not distribute local tools, internal prompts, transcripts, credentials, backups or rehearsal evidence. Live connector qualification needs authorized credentials; HEI needs an owner-identified implementation. Neither fixture receipts nor simulator screenshots qualify a live provider or a physical device. Public launch, app-store submission, live billing and publication require separate owner decisions.
 
-Use a neutral label for private walkthroughs. The display-name convention for preview clients is `PREVIEW_DISPLAY_NAME`, with `Private preview` as the fallback. To resolve the label in a local shell:
+`PREVIEW_DISPLAY_NAME` sets the name an installation shows on its website, in its project rooms and on its receipts. Without it they show a neutral label.
 
-```sh
-printf '%s\n' "${PREVIEW_DISPLAY_NAME:-Private preview}"
-```
-
-The label grants no rights to a public name. Keep domains, package scopes and store IDs separate from it. Do not publish a branded preview or reserve identifiers without owner approval and name clearance for the launch markets.
+The label grants no rights to a public name. Keep domains, package scopes and store IDs separate from it. Do not publish a branded copy or reserve identifiers without owner approval and name clearance for the launch markets.
