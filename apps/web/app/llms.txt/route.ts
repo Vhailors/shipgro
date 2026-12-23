@@ -1,4 +1,5 @@
 import { displayName, sourceUrl } from "../worlds/Brand";
+import { about, posts, postPath } from "../blog/posts";
 import run from "../real-run.json";
 import { description, maker, operator, siteUrl } from "../site";
 
@@ -34,6 +35,7 @@ With Codex or Claude Code in place of the scripted agent, each agent sends the c
 - [Example](${site}/): one sample change followed through Build, Tend and Grow
 - [A real run](${site}/#real-run): the steps, sandbox receipts, diff, draft pull request and release check of one recorded demo run
 - [Run it yourself](${site}/#run): what it needs and the commands
-${operator() ? `- [Privacy](${site}/privacy): what this website processes\n- [Terms](${site}/terms): the terms of this website\n` : ""}${source ? `\n## Source\n\n- [Repository](${source}): code, setup guide and product requirements, under AGPL-3.0\n` : ""}`;
+- [Blog](${site}/blog): ${about}
+${posts.map((post) => `- [${post.title}](${site}${postPath(post)}): ${post.description}\n`).join("")}${operator() ? `- [Privacy](${site}/privacy): what this website processes\n- [Terms](${site}/terms): the terms of this website\n` : ""}${source ? `\n## Source\n\n- [Repository](${source}): code, setup guide and product requirements, under AGPL-3.0\n` : ""}`;
   return new Response(text, { headers: { "content-type": "text/plain; charset=utf-8" } });
 }

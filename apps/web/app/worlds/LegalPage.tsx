@@ -1,8 +1,8 @@
 import type { ReactNode } from "react";
 import { notFound } from "next/navigation";
 import { operator, updatedOn, type PublicPath } from "../site";
-import { Brand } from "./Brand";
 import { SiteFooter } from "./SiteFooter";
+import { SiteHeader } from "./SiteHeader";
 
 export function Operator() {
   const who = operator();
@@ -20,7 +20,7 @@ export function LegalPage({ path, title, children }: { path: PublicPath; title: 
   if (!operator()) notFound();
   return (
     <>
-      <header className="legal-head w-build"><Brand /></header>
+      <SiteHeader />
       <main className="legal w-tend">
         <article>
           <h1 className="h">{title}</h1>

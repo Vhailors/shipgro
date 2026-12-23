@@ -23,6 +23,18 @@ export function operator() {
   return name && contact ? { name, details, contact } : null;
 }
 
+// raijuna.com takes the contact panel's messages for all of Raijuna's sites. It answers only the addresses on its own list
+// and compares the site name letter for letter, so a copy at any other address has no panel and shows its operator's email.
+const messageRoute = { url: "https://www.raijuna.com/api/message", site: "ShipGro" };
+const messageHosts = ["shipgro.vercel.app", "shipgro.raijuna.com"];
+
+/** Where this deployment's contact panel sends, or null when it has none. */
+export function contactPanel() {
+  const url = siteUrl();
+  const contact = operator()?.contact;
+  return url && contact && messageHosts.includes(new URL(url).host) ? { ...messageRoute, contact } : null;
+}
+
 export const maker = { name: "Raijuna", url: "https://www.raijuna.com" };
 
 export const description =
@@ -36,11 +48,11 @@ export const publicPaths = () =>
   (Object.keys(updated) as PublicPath[]).filter((path) => path === "/" || operator() !== null);
 
 /** A page's own search and sharing address. Pages without it, such as project rooms, name none. */
-export const pageMetadata = (path: PublicPath, title: string, about: string) => ({
+export const pageMetadata = (path: PublicPath | `/blog${string}`, title: string, about: string, type: "website" | "article" = "website") => ({
   title,
   description: about,
-  ...(siteUrl() ? { alternates: { canonical: path } } : {}),
-  openGraph: { type: "website" as const, title, description: about, url: path, images: [shareImage] },
+  ...(siteUrl() ? { alternates: { canonical: path, types: { "application/rss+xml": "/feed.xml" } } } : {}),
+  openGraph: { type, title, description: about, url: path, images: [shareImage] },
 });
 export const shareImage = {
   url: "/share.png",
