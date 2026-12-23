@@ -1,6 +1,6 @@
 # Shipgro vision
 
-Status: current private-preview vision.
+Status: current vision of an open-source product that people run themselves.
 
 ## Product promise
 
@@ -33,7 +33,7 @@ The product is useful when a builder can show what changed, a reviewer can appro
 
 ## Current boundary
 
-Shipgro is a private synthetic preview. The current walkthrough demonstrates the change-to-release-to-feedback loop with local fixtures and a private destination contract. It is not a hosted service, a public launch, a billing system or proof of a live provider integration.
+Shipgro is open source under AGPL-3.0 and runs on its user's own machine. `npm run demo` takes one change through the whole loop there with a scripted agent, a local Git server and local fixtures, and the website shows one such run beside an example with made-up data. It is not a hosted service, a billing system or proof of a live provider integration.
 
 ## Non-goals for this checkpoint
 

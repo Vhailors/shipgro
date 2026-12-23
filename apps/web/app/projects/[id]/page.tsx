@@ -66,14 +66,14 @@ export default async function Project({
           <div className="row3 abar">
             <div className="cell w-build">
               <Brand />
-              <span className="sample-label">Private preview · Synthetic sample · Read only</span>
+              <span className="sample-label">Example · Sample data</span>
             </div>
             <div className="cell w-tend">
               <span className="crumb">Sample project / {t.change.title}</span>
-              <span className="sample-label">Private preview · Synthetic sample · Read only</span>
+              <span className="sample-label">Example · Sample data</span>
             </div>
             <div className="cell w-grow">
-              <span className="sample-label">Private preview · Synthetic sample · Read only</span>
+              <span className="sample-label">Example · Sample data</span>
             </div>
           </div>
           <div className="row3 amain">
@@ -90,7 +90,7 @@ export default async function Project({
               <h1 className="h tx">{t.proposedTask.title}</h1>
               <p className="observation">{t.observation.title} We don’t know why.</p>
               <p className="lead">{t.proposedTask.detail}</p>
-              <p className="proposal-status">{t.proposedTask.artifact} / Read only</p>
+              <p className="proposal-status">{t.proposedTask.artifact} / Example</p>
               <a className="btn" href="/">
                 Back to the change
               </a>

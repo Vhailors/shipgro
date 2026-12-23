@@ -5,7 +5,7 @@ import { operator, pageMetadata } from "../site";
 export const metadata = pageMetadata(
   "/terms",
   `Terms · ${displayName()}`,
-  `The terms for using the ${displayName()} website: a free, read-only preview with sample data.`,
+  `The terms for using the ${displayName()} website: a free page about open-source software you run yourself.`,
 );
 
 export default function Terms() {
@@ -17,13 +17,15 @@ export default function Terms() {
       <Operator />
       <h2>What the site offers</h2>
       <p>
-        A free, read-only preview of {displayName()}. You need only a current web browser. There is no account and
-        nothing to buy, and you can stop using the site at any time by closing it.
+        A free description of {displayName()}, which is open-source software you run on your own machine. Reading the site
+        needs only a current web browser. There is no account and nothing to buy, and you can stop using the site at any
+        time by closing it.
       </p>
-      <h2>Sample data</h2>
+      <h2>Example and recorded run</h2>
       <p>
-        The change, release, figures and launch clip in the walkthrough are made up to show how the product works. They
-        are not results from a real customer or a promise of results.
+        The change, release, figures and launch clip in the example are made up to show how the product works. The section
+        “A real run” records one run of the demo in the source code, with a scripted agent. Neither shows results from a
+        real customer or promises any.
       </p>
       <h2>Fair use</h2>
       <p>Do not use the site to break the law, disturb its operation or try to get around its security.</p>
@@ -35,7 +37,7 @@ export default function Terms() {
       </p>
       <h2>Liability</h2>
       <p>
-        The preview can change, contain mistakes or be offline. As far as the law allows, we are not liable for loss
+        The site can change, contain mistakes or be offline. As far as the law allows, we are not liable for loss
         caused by relying on it. Nothing here limits liability for intent or gross negligence, or the rights a consumer
         has by law.
       </p>

@@ -65,6 +65,10 @@ const toolFolderRule = /^!?\/?\.(?:claude|codex|cursor|agents|pi|aider)\b/;
 const provenance = new Map([
   ["apps/web/public/faster-signup.mp4", "rendered for this repository's sample walkthrough"],
   ["apps/web/public/faster-signup.png", "rendered for this repository's sample walkthrough"],
+  ...["room", "room-phone", "thread", "tend"].map((shot) => [
+    `apps/web/public/real-run-${shot}.webp`,
+    "photographed from this repository's own project room after npm run demo",
+  ]),
   ["apps/web/public/share.png", "drawn for this repository from its own design tokens and bundled fonts"],
 ]);
 const font = /\.(?:ttf|otf|woff2?)$/i;
