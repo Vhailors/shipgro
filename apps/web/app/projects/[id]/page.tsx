@@ -23,6 +23,7 @@ import type { CSSProperties, ReactNode } from "react";
 import Split, { WorldName } from "../../worlds/Split";
 import { Reveal } from "../../worlds/Reveal";
 import { Brand } from "../../worlds/Brand";
+import { SiteNav } from "../../worlds/SiteHeader";
 import { SiteFooter } from "../../worlds/SiteFooter";
 
 export const dynamic = "force-dynamic";
@@ -66,6 +67,7 @@ export default async function Project({
           <div className="row3 abar">
             <div className="cell w-build">
               <Brand />
+              <SiteNav />
               <span className="sample-label">Example · Sample data</span>
             </div>
             <div className="cell w-tend">

@@ -1,6 +1,6 @@
 import { displayName } from "../worlds/Brand";
 import { LegalPage, Operator } from "../worlds/LegalPage";
-import { pageMetadata } from "../site";
+import { contactPanel, pageMetadata } from "../site";
 
 export const metadata = pageMetadata(
   "/privacy",
@@ -12,10 +12,11 @@ const host = process.env.VERCEL ? "Vercel" : "Our hosting provider";
 const errors = process.env.SENTRY_DSN;
 
 export default function Privacy() {
+  const panel = contactPanel();
   return (
     <LegalPage path="/privacy" title="Privacy notice">
       <p>
-        This website shows an example with made-up data and the record of one demo run. It has no accounts, forms,
+        This website shows an example with made-up data and the record of one demo run. It has no accounts,
         payments, advertising or analytics, and its public pages set no cookies.
       </p>
       <h2>Controller</h2>
@@ -37,10 +38,19 @@ export default function Privacy() {
           </p>
         </>
       )}
-      <h2>Writing to us</h2>
+      <h2 id="messages">Writing to us</h2>
+      {panel && (
+        <p>
+          The contact panel sends us your email address, the subject you pick, your message and the address of the page
+          you wrote from. Your browser sends them to raijuna.com, our own site on Vercel, which also uses your IP address
+          for a short time to limit repeated messages. Resend delivers them to our mailbox, {panel.contact}, which
+          Namecheap hosts, and keeps its own copy for 30 days. This website stores none of it.
+        </p>
+      )}
       <p>
-        If you send us an email, we use your address and message to answer it and delete them once they are no longer
-        needed for that or for a legal duty. Legal basis: Art. 6 (1) (f) GDPR, our interest in answering you.
+        If you write to us{panel && ", in the panel or by email"}, we use your address and message to answer you and
+        delete them once they are no longer needed for that or for a legal duty. Legal basis: Art. 6 (1) (f) GDPR, our
+        interest in answering you.
       </p>
       <h2>Data outside the EU</h2>
       <p>

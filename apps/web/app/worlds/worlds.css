@@ -1696,6 +1696,7 @@ textarea {
   font-weight: 550;
   margin: 36px 0 8px;
 }
+.legal p + p { margin-top: 14px; }
 .legal address {
   display: grid;
   justify-items: start;
@@ -1705,6 +1706,118 @@ textarea {
 .legal article > .mono {
   margin-bottom: 28px;
 }
+
+/* ---------- Blog and Contact in every header ---------- */
+.legal-head, .sample-header > .w-build {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+}
+.site-nav {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  font: 500 .875rem "Geist Mono", monospace;
+}
+.site-nav a {
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  text-underline-offset: 4px;
+}
+.site-nav button {
+  min-height: 44px;
+  padding: 0 14px;
+  border: 2px solid var(--acc);
+  background: none;
+  color: var(--acc);
+  cursor: pointer;
+}
+.site-nav button:hover { background: var(--acc); color: var(--acc-ink); }
+@media (scripting: none) { .site-nav button { display: none; } }
+
+/* ---------- The contact panel ---------- */
+.contact {
+  position: fixed;
+  inset: 0 0 0 auto;
+  width: min(440px, 100%);
+  max-width: none;
+  height: 100dvh;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.contact::backdrop { background: rgb(11 11 22 / .7); }
+.contact > div, .contact form { display: grid; gap: 20px; }
+.contact > div { padding: 28px clamp(20px, 6vw, 32px); }
+.contact header { display: flex; align-items: center; justify-content: space-between; }
+.contact h2 { font-size: 40px; }
+.contact-close {
+  width: 44px;
+  height: 44px;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  background: var(--card);
+  font-size: 24px;
+  line-height: 1;
+  cursor: pointer;
+}
+.contact fieldset { display: grid; gap: 8px; min-width: 0; margin: 0; padding: 0; border: 0; }
+.contact legend { margin-bottom: 8px; padding: 0; }
+.contact legend, .contact form > label { font-weight: 550; }
+.contact fieldset label {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 44px;
+  padding: 8px 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--card);
+  cursor: pointer;
+}
+.contact fieldset label:has(:checked) { border-color: var(--acc); box-shadow: inset 0 0 0 1px var(--acc); }
+.contact [type="radio"] { width: 18px; height: 18px; margin: 0; accent-color: var(--acc); }
+.contact form > label { display: grid; gap: 8px; }
+.contact form > label :is(input, textarea) {
+  width: 100%;
+  padding: 11px 14px;
+  border: 1px solid var(--mute);
+  border-radius: 12px;
+  background: var(--card);
+  font-size: 16px;
+  font-weight: 400;
+  resize: vertical;
+}
+.contact ::placeholder { color: var(--mute); opacity: 1; }
+.contact .btn { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+.contact .btn:disabled { opacity: .65; cursor: wait; }
+.contact-error { padding-left: 12px; border-left: 3px solid #b3261e; color: #b3261e; font-weight: 550; }
+.contact-sent { padding-left: 12px; border-left: 3px solid var(--acc); }
+.contact-sent:focus { outline: none; }
+.contact-foot { color: var(--mute); font-size: 14px; line-height: 1.8; }
+
+/* ---------- Blog ---------- */
+.post article { max-width: 72ch; }
+.post h1 { max-width: 18ch; font-size: clamp(38px, 6vw, 64px); }
+.post-lead { font-size: 1.1875rem; line-height: 1.5; }
+.post article > :is(p, ul) { line-height: 1.65; }
+.post article > * + p { margin-top: 14px; }
+.post article > ul:not(.blog-list) { margin-top: 14px; padding-left: 1.2em; list-style: disc; }
+.post li + li { margin-top: 8px; }
+.post b { font-weight: 550; }
+.post code { font-family: "Geist Mono", monospace; font-size: .9em; overflow-wrap: anywhere; }
+.post .own-code { margin-top: 14px; border-radius: 14px; background: var(--ink); color: var(--bg); }
+.post figure { max-width: 400px; margin-top: 24px; }
+.post figure img { display: block; width: 100%; height: auto; border: 1px solid var(--line); border-radius: 14px; }
+.post figcaption { margin-top: 10px; color: var(--mute); font-size: .875rem; }
+.blog-list { display: grid; gap: 20px; margin-top: 32px; }
+.blog-list li { padding: 24px; }
+.blog-list h2 { margin: 6px 0 8px; font-size: 1.5rem; line-height: 1.2; }
 
 /* Lively: the hero headlines rise in once on load. */
 .hero .hx span {
@@ -2167,6 +2280,7 @@ textarea {
 @media (max-width: 64rem) {
   .play-controls .btn { width: 12rem; }
   .play-controls .btn span { display: none; }
+  .sample-header .brand b { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 }
 @media (max-width: 767px) {
   .sample-header {
@@ -2191,13 +2305,6 @@ textarea {
   [data-baton="grow"] .sample-header::after { left: calc(200% / 3); background: #ff4f9a; }
   [data-baton="next"] .sample-header::after { width: 100%; }
   .sample-header > div { background: none; border: 0; padding: 0; }
-  .sample-header .brand b {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-  }
   .sample-header .w-tend {
     align-items: flex-start;
     color: white;
@@ -2224,10 +2331,16 @@ textarea {
      lanes, and a slider that moved with them would leave the finger and throw the position back. */
   .relay-plate { margin-inline: var(--left) calc(88px - var(--left)); }
 }
-@container sample (width < 25rem) {
+@container sample (width < 48rem) {
   .sample-header { grid-template-columns: auto minmax(0, 1fr); }
-  .sample-header .w-grow { grid-column: 1 / -1; justify-content: center; }
-  .play-controls .btn { width: 10.25rem; }
+  .sample-header > .w-build { display: contents; }
+  .sample-header .w-tend { grid-area: 1 / 2; }
+  .sample-header .site-nav { grid-area: 2 / 1 / auto / -1; gap: 12px; }
+  .sample-header .w-grow { grid-area: 2 / 1 / auto / -1; justify-self: end; }
+}
+@container sample (width < 22rem) {
+  .site-nav button { padding-inline: 8px; }
+  .play-controls .btn { width: 8.5rem; }
 }
 
 @media (prefers-reduced-motion: reduce) {

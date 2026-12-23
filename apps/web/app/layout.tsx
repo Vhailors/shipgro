@@ -11,6 +11,7 @@ export const metadata: Metadata = {
   title: `${displayName()} · Open source, runs on your machine`,
   description,
   twitter: { card: "summary_large_image", images: [shareImage] },
+  alternates: { types: { "application/rss+xml": "/feed.xml" } },
   robots: searchable() ? undefined : { index: false, follow: false },
 };
 export default function Layout({ children }: { children: ReactNode }) {
