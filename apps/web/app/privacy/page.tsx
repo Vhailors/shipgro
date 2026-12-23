@@ -15,8 +15,8 @@ export default function Privacy() {
   return (
     <LegalPage path="/privacy" title="Privacy notice">
       <p>
-        This website shows a read-only walkthrough with made-up data. It has no accounts, forms, payments,
-        advertising or analytics, and its public pages set no cookies.
+        This website shows an example with made-up data and the record of one demo run. It has no accounts, forms,
+        payments, advertising or analytics, and its public pages set no cookies.
       </p>
       <h2>Controller</h2>
       <p>The controller under the GDPR is:</p>

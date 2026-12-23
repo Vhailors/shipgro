@@ -1,12 +1,12 @@
 # Shipgro product requirements
 
-Status: current private-preview PRD.
+Status: current PRD of the self-hosted product.
 
 ## Scope and evidence
 
 This PRD draws on the following sources. The first is Shipgro's founding session, opened 2026-12-01, in which the owner described the product. It is a private working record kept outside this repository. Its opening prompt from the owner defines the product. The second source is the current source tree, which shows how much of that intent the private preview implements. The third is the owner-approved growth plan of 2026-12-05, which compared Shipgro with larger products in each stage of its loop and chose public ship receipts as the first move; PR-9 records it. The founding product plan traces one change from the original work item to a proposal for the next one; PR-10 covers those handoffs in the room.
 
-The session describes Shipgro as one product with three parts: Build (software factory), Ship and tend (deploy and maintenance) and Grow (growth and marketing). One project passes through all three in one place, and each part reads the others' records. PR-1 to PR-19 below record what the current tree implements. What the session asks beyond them is listed under Open requirements, citing the session, instead of being claimed as built. The session also calls Shipgro an open-source SaaS; this tree is still a private, unlicensed preview. ADR 0006 records the licence the owner chose for going public.
+The session describes Shipgro as one product with three parts: Build (software factory), Ship and tend (deploy and maintenance) and Grow (growth and marketing). One project passes through all three in one place, and each part reads the others' records. PR-1 to PR-19 below record what the current tree implements. What the session asks beyond them is listed under Open requirements, citing the session, instead of being claimed as built. The session also calls Shipgro an open-source SaaS; this tree is that software under AGPL-3.0, which people run themselves; nobody hosts it. ADR 0006 records the licence choice.
 
 ## Users and outcome
 
@@ -50,7 +50,7 @@ Services MAY report unexpected failures only in production or preview environmen
 
 ### PR-7. Keep the preview honest
 
-The README, UI and planning documents MUST call the walkthrough private and synthetic. Fixture receipts, screenshots and capability reports MUST NOT be presented as live authorization, live customer activity or a qualified vendor connection.
+The README, UI and planning documents MUST label the walkthrough as an example with sample data, and a recorded run as a recording that names its agent. They MUST NOT call the product private or a hosted service. Fixture receipts, screenshots and capability reports MUST NOT be presented as live authorization, live customer activity or a qualified vendor connection.
 
 ### PR-8. Show the three parts side by side
 
@@ -84,7 +84,7 @@ Acceptance: with a loopback stand-in site and a stand-in DNS resolver, an owner 
 
 #### Web acceptance example (PR-4, PR-5, PR-7, PR-8 and PR-12; ADR 0003)
 
-In the private, synthetic, read-only walkthrough, follow Release 014 to Tend. Start with Match, then choose Mismatch by keyboard. Keep three passing sample checks and HTTP 200 in both cases. Changing only the returned commit explains why to hold the launch brief. No project read or action occurs. The original film, 42 completions and 18 stops out of 60, and proposed task 015 stay separate from the hypothetical response. Each open lane identifies the sample.
+In the example walkthrough, follow Release 014 to Tend. Start with Match, then choose Mismatch by keyboard. Keep three passing sample checks and HTTP 200 in both cases. Changing only the returned commit explains why to hold the launch brief. No project read or action occurs. The original film, 42 completions and 18 stops out of 60, and proposed task 015 stay separate from the hypothetical response. Each open lane identifies the sample.
 
 In a signed-in room, compare the active release's full approved commit with the last observed header above the existing forms. Show only checks for that commit in the comparison. Distinguish setup, unavailable evidence, no active release and local preview from live observation. Show the recorded URL, response, time, deadline while waiting, full identifiers, template digest and timeline. A missing or wrong header waits until expiry; an incident retains the last in-window evidence, even after acknowledgment or a late match. Refresh manually. A confirmed match offers Review in Grow, which only navigates. Explain known blocks beside the brief action without changing preview recovery, permissions, server checks or human approvals.
 
