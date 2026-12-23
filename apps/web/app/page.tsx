@@ -9,6 +9,7 @@ import { Brand, displayName, sourceUrl } from "./worlds/Brand";
 import { Homecoming } from "./worlds/Homecoming";
 import { RealRun } from "./worlds/RealRun";
 import { RunIt } from "./worlds/RunIt";
+import { SiteNav } from "./worlds/SiteHeader";
 import { SiteFooter } from "./worlds/SiteFooter";
 import { description, maker, pageMetadata, siteUrl } from "./site";
 
@@ -156,7 +157,7 @@ export default function Home() {
         <RelayProvider>
         <Reveal />
         <header className="sample-header">
-          <div className="w-build"><Brand /></div>
+          <div className="w-build"><Brand /><SiteNav /></div>
           <div className="w-tend">
             <strong>Example: {t.change.title}</strong>
             <small>Open source · Runs on your machine · <a href="#run">Run it yourself</a></small>

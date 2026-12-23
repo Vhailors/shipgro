@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
 import type { NextConfig } from "next";
 import { withSentryConfig } from "@sentry/nextjs/config";
-import { searchable } from "./app/site";
+import { contactPanel, searchable } from "./app/site";
 
 function commit() {
   try {
@@ -23,12 +23,13 @@ const buildCommit = [process.env.VERCEL_GIT_COMMIT_SHA, process.env.SOURCE_COMMI
 // Next.js puts inline scripts and styles in pages built ahead of time, which cannot carry a per-request nonce.
 // Development also evaluates code and keeps a socket open for live reload.
 const development = process.env.NODE_ENV === "development";
+const messages = contactPanel();
 const contentSecurityPolicy = [
   "default-src 'self'",
   `script-src 'self' 'unsafe-inline'${development ? " 'unsafe-eval'" : ""}`,
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data:",
-  `connect-src 'self'${development ? " ws:" : ""}`,
+  `connect-src 'self'${messages ? ` ${new URL(messages.url).origin}` : ""}${development ? " ws:" : ""}`,
   "object-src 'none'",
   "base-uri 'none'",
   "form-action 'self'",
