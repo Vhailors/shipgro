@@ -137,14 +137,14 @@ Point the GitHub App's webhook at `<PUBLIC_LINK_ORIGIN>/hooks/github`. A quick t
 These settings tell the web app's public pages about your deployment. Set them before `next build`, which writes the pages.
 
 - `SITE_URL`: the site's https address. The canonical links, sitemap, `robots.txt`, `llms.txt`, share image and structured data all use it, so a new domain is this one change and a rebuild. Without it those addresses are left out.
-- `SITE_OPERATOR`: who runs the site, as lines separated by `|` with the name first, such as `Example Ltd|1 Example Street|Example City`.
-- `SITE_CONTACT`: the operator's email address. `/privacy` and `/terms` exist only when both this and `SITE_OPERATOR` are set. Read both texts before you publish them: they describe this website as shipped, and are no legal advice.
+- `SITE_OPERATOR`: who runs the site, as lines separated by `|` with the name first, such as `Example Ltd|1 Example Street|Example City`. ShipGro's own site does not read it: it names Raijuna and links https://www.raijuna.com/seller.
+- `SITE_CONTACT`: the operator's email address. `/privacy` and `/terms` exist only when both this and `SITE_OPERATOR` are set; ShipGro's own site needs only this one. Read both texts before you publish them: they describe this website as shipped, and are no legal advice.
 
 Search engines are told not to list the site until `SITE_URL` names a domain of your own; an address ending in `.vercel.app` stays hidden. Project rooms and the sample task are never listed.
 
 Each blog article is one file in `apps/web/app/blog/articles`, listed in `apps/web/app/blog/posts.ts`; the blog page, `/feed.xml`, the sitemap and `llms.txt` read that list. An article answers its title's question in the first two sentences, dates its sources and links one other Raijuna product with `rel="nofollow"`.
 
-The Contact button and its panel appear only at the addresses `apps/web/app/site.ts` lists, and only with `SITE_CONTACT` and `SITE_OPERATOR` set. The panel posts to raijuna.com's message route, which refuses every address not on its own list, so a preview says the message was not sent. A copy at another address shows its operator's email in the footer instead.
+The Contact button and its panel appear only at the addresses `apps/web/app/site.ts` lists, and only with `SITE_CONTACT` set. The panel posts to raijuna.com's message route, which refuses every address not on its own list, so a preview says the message was not sent. A copy at another address shows its operator's email in the footer instead.
 
 The footer and the structured data name Raijuna as the maker and publisher. If you publish a changed copy, set `maker` in `apps/web/app/site.ts` to yourself.
 

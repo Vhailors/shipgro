@@ -12,6 +12,7 @@ export function Operator() {
       <b>{who.name}</b>
       {who.details.map((line) => <span key={line}>{line}</span>)}
       <a href={`mailto:${who.contact}`}>{who.contact}</a>
+      {who.seller && <a href={who.seller}>Seller details</a>}
     </address>
   );
 }
