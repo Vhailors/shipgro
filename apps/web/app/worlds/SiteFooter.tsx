@@ -1,11 +1,13 @@
-import { contactPanel, maker, operator } from "../site";
+import { contactPanel, maker, operator, visitCounter } from "../site";
 import { sourceUrl } from "./Brand";
 import { ContactPanel } from "./Contact";
+import { VisitCount } from "./VisitCount";
 
 export function SiteFooter() {
   const who = operator();
   const source = sourceUrl();
   const panel = contactPanel();
+  const counter = visitCounter();
   return (
     <>
     <footer className="site-foot w-build">
@@ -23,6 +25,7 @@ export function SiteFooter() {
       {source && <a href={source}>Source</a>}
     </footer>
     {panel && <ContactPanel {...panel} />}
+    {counter && <VisitCount {...counter} />}
     </>
   );
 }
