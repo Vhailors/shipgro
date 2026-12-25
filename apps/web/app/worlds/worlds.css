@@ -22,6 +22,40 @@
   font-weight: 800;
   font-display: swap;
 }
+/* Until a font arrives, each world's words are set in a local font scaled to the same width, so lines wrap where they
+   will wrap and nothing on the page moves. The numbers are the fonts' own average widths and heights. */
+@font-face {
+  font-family: "VT323 fallback";
+  src: local("Courier New"), local("Liberation Mono"), local("Droid Sans Mono");
+  size-adjust: 66.7%;
+  ascent-override: 120%;
+  descent-override: 30%;
+  line-gap-override: 0%;
+}
+@font-face {
+  font-family: "Geist fallback";
+  src: local("Arial"), local("Liberation Sans"), local("Roboto");
+  size-adjust: 104%;
+  ascent-override: 96.7%;
+  descent-override: 28.4%;
+  line-gap-override: 0%;
+}
+@font-face {
+  font-family: "Geist Mono fallback";
+  src: local("Courier New"), local("Liberation Mono"), local("Droid Sans Mono");
+  ascent-override: 100.5%;
+  descent-override: 29.5%;
+  line-gap-override: 0%;
+}
+@font-face {
+  font-family: "Bricolage Grotesque fallback";
+  src: local("Arial Bold"), local("Arial-BoldMT"), local("Liberation Sans Bold"), local("Roboto Bold");
+  font-weight: 800;
+  size-adjust: 69%;
+  ascent-override: 134.8%;
+  descent-override: 39.1%;
+  line-gap-override: 0%;
+}
 /* Registered so the line positions can transition when a world widens. */
 @property --a {
   syntax: "<length-percentage>";
@@ -42,7 +76,7 @@
 html {
   background: #0b0b16;
   color: #f2f2ff;
-  font: 100%/1.5 "Geist", system-ui, sans-serif;
+  font: 100%/1.5 "Geist", "Geist fallback", system-ui, sans-serif;
   -webkit-font-smoothing: antialiased;
 }
 body {
@@ -488,7 +522,7 @@ textarea {
   font-weight: 550;
 }
 .sample-header small {
-  font: .8125rem "Geist Mono", monospace;
+  font: .8125rem "Geist Mono", "Geist Mono fallback", monospace;
   text-transform: uppercase;
 }
 .sample-header .w-grow {
@@ -522,7 +556,7 @@ textarea {
 .play-controls .btn span {
   padding-left: 10px;
   border-left: 1px solid;
-  font: .875rem "Geist Mono", monospace;
+  font: .875rem "Geist Mono", "Geist Mono fallback", monospace;
 }
 .site .seam {
   top: var(--header, 72px);
@@ -572,7 +606,7 @@ textarea {
 .row3.evidence > .cell { padding-block: 0 18px; }
 .chapter {
   color: var(--ink);
-  font: 500 .9375rem "Geist Mono", monospace;
+  font: 500 .9375rem "Geist Mono", "Geist Mono fallback", monospace;
   text-transform: uppercase;
   text-decoration: none;
   width: fit-content;
@@ -719,7 +753,7 @@ textarea {
 }
 .scene .original {
   margin-top: 6px;
-  font: 500 0.8125rem/1.4 "Geist Mono", monospace;
+  font: 500 0.8125rem/1.4 "Geist Mono", "Geist Mono fallback", monospace;
 }
 /* The note keeps its room while the response matches, so choosing Mismatch never moves the player below it. */
 .original[data-off="true"] {
@@ -823,7 +857,7 @@ textarea {
   min-height: 48px;
   padding: 0;
   text-align: center;
-  font: 500 clamp(.875rem, 1.4vw, 1.25rem) "Geist Mono", monospace;
+  font: 500 clamp(.875rem, 1.4vw, 1.25rem) "Geist Mono", "Geist Mono fallback", monospace;
 }
 .rail .w-build { color: var(--acc); }
 .rail span { max-width: 80%; }
@@ -903,7 +937,7 @@ textarea {
 .sample-header small { text-align: center; text-wrap: balance; }
 .sample-label {
   display: block;
-  font: .8125rem/1.5 "Geist Mono", monospace;
+  font: .8125rem/1.5 "Geist Mono", "Geist Mono fallback", monospace;
   margin-top: 6px;
   color: var(--mute);
 }
@@ -1598,14 +1632,14 @@ textarea {
 .real p { color: #b7b7da; line-height: 1.6; }
 .own .own-eyebrow {
   color: var(--ink);
-  font: 500 .875rem "Geist Mono", monospace;
+  font: 500 .875rem "Geist Mono", "Geist Mono fallback", monospace;
   text-transform: uppercase;
 }
 .real .own-eyebrow { color: var(--acc); }
 .own-title { font-size: clamp(40px, 5vw, 64px); }
 .run-it .own-title { font-size: clamp(34px, 3.6vw, 46px); }
 .real h3 { font-size: 30px; margin-top: 14px; }
-.own code { font-family: "Geist Mono", monospace; font-size: .94em; color: var(--ink); }
+.own code { font-family: "Geist Mono", "Geist Mono fallback", monospace; font-size: .94em; color: var(--ink); }
 .steps { border-top: 1px solid var(--line); }
 .steps li {
   display: grid;
@@ -1639,7 +1673,7 @@ textarea {
   padding: 18px 20px;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-  font: .875rem/1.7 "Geist Mono", monospace;
+  font: .875rem/1.7 "Geist Mono", "Geist Mono fallback", monospace;
 }
 .real .own-code { border: 2px solid var(--line); background: var(--card); }
 .real .own-code [data-line="added"] { color: #5ff0bd; }
@@ -1673,6 +1707,9 @@ textarea {
   .steps li > :last-child { grid-column: 2; }
   .shots { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* ---------- What the software is, above the three worlds ---------- */
+.what { padding: 14px clamp(16px, 3vw, 44px); font: 500 1rem/1.45 "Geist", "Geist fallback", sans-serif; }
 
 /* ---------- Privacy and terms ---------- */
 .legal-head {
@@ -1718,7 +1755,7 @@ textarea {
   display: flex;
   align-items: center;
   gap: 16px;
-  font: 500 .875rem "Geist Mono", monospace;
+  font: 500 .875rem "Geist Mono", "Geist Mono fallback", monospace;
 }
 .site-nav a {
   min-height: 44px;
@@ -1810,11 +1847,17 @@ textarea {
 .post article > ul:not(.blog-list) { margin-top: 14px; padding-left: 1.2em; list-style: disc; }
 .post li + li { margin-top: 8px; }
 .post b { font-weight: 550; }
-.post code { font-family: "Geist Mono", monospace; font-size: .9em; overflow-wrap: anywhere; }
+.post code { font-family: "Geist Mono", "Geist Mono fallback", monospace; font-size: .9em; overflow-wrap: anywhere; }
 .post .own-code { margin-top: 14px; border-radius: 14px; background: var(--ink); color: var(--bg); }
 .post figure { max-width: 400px; margin-top: 24px; }
 .post figure img { display: block; width: 100%; height: auto; border: 1px solid var(--line); border-radius: 14px; }
 .post figcaption { margin-top: 10px; color: var(--mute); font-size: .875rem; }
+.post article > :is(ol, .wide) { margin-top: 14px; line-height: 1.65; }
+.post article > ol { padding-left: 1.4em; list-style: decimal; }
+.post .wide { overflow-x: auto; }
+.post table { width: 100%; min-width: 560px; border-collapse: collapse; font-size: .9375rem; line-height: 1.45; }
+.post :is(th, td) { padding: 10px 14px 10px 0; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+.post th { font-weight: 550; }
 .blog-list { display: grid; gap: 20px; margin-top: 32px; }
 .blog-list li { padding: 24px; }
 .blog-list h2 { margin: 6px 0 8px; font-size: 1.5rem; line-height: 1.2; }
@@ -2132,7 +2175,7 @@ textarea {
 }
 .task-page .amain .w-build .wl, .proposal-status {
   color: var(--acc);
-  font: .9375rem/1.5 "Geist Mono", monospace;
+  font: .9375rem/1.5 "Geist Mono", "Geist Mono fallback", monospace;
   text-transform: uppercase;
 }
 .proposal-status {
@@ -2141,7 +2184,7 @@ textarea {
   text-transform: none;
 }
 .observation {
-  font: 500 1.125rem/1.45 "Geist", sans-serif;
+  font: 500 1.125rem/1.45 "Geist", "Geist fallback", sans-serif;
 }
 .task-page .h3 {
   font-size: clamp(26px, 9cqi, 38px);
@@ -2151,6 +2194,7 @@ textarea {
 @media (max-width: 767px) {
   /* --left is the width of the closed strips to the left of the open lane. */
   .split {
+    --header: 131px;
     --a: calc(100% - 88px);
     --b: calc(100% - 44px);
     --left: 0px;
@@ -2322,7 +2366,7 @@ textarea {
   .site .lane-strip span {
     margin-top: 32px;
     top: calc(var(--header, 72px) + 32px);
-    font: 500 .875rem/44px "Geist Mono", monospace;
+    font: 500 .875rem/44px "Geist Mono", "Geist Mono fallback", monospace;
     text-transform: uppercase;
     letter-spacing: normal;
   }
@@ -2482,9 +2526,9 @@ textarea {
   width: 100%;
   height: auto;
 }
-.ra-arc { font-family: "VT323", monospace; }
-.ra-data { font-family: "Geist Mono", monospace; }
-.ra-bri { font-family: "Bricolage Grotesque", sans-serif; font-weight: 800; }
+.ra-arc { font-family: "VT323", "VT323 fallback", monospace; }
+.ra-data { font-family: "Geist Mono", "Geist Mono fallback", monospace; }
+.ra-bri { font-family: "Bricolage Grotesque", "Bricolage Grotesque fallback", sans-serif; font-weight: 800; }
 /* A world's heading leans in with its chapter, by the same amount as its artwork. */
 .row3.hero .hx {
   transform: translateY(calc(var(--lift, 0) * 7px)) scaleY(calc(1 - var(--lift, 0) * 0.045));
@@ -2515,7 +2559,7 @@ textarea {
 .relay-next small {
   display: block;
   margin-bottom: 3px;
-  font: 500 0.75rem/1.5 "Geist Mono", monospace;
+  font: 500 0.75rem/1.5 "Geist Mono", "Geist Mono fallback", monospace;
   letter-spacing: 0.04em;
   text-transform: uppercase;
   color: #2ff3ff;
@@ -2523,7 +2567,7 @@ textarea {
 .relay-hold small { color: #ffb683; }
 .relay-next strong {
   display: block;
-  font: 500 clamp(1rem, 1.7vw, 1.3125rem)/1.25 "Geist", sans-serif;
+  font: 500 clamp(1rem, 1.7vw, 1.3125rem)/1.25 "Geist", "Geist fallback", sans-serif;
   letter-spacing: -0.02em;
   overflow-wrap: anywhere;
 }
@@ -2537,7 +2581,7 @@ textarea {
   background: #2ff3ff;
   color: #0b0b16;
   box-shadow: 4px 4px #ff3fb4;
-  font: 400 1.25rem/1 "VT323", monospace;
+  font: 400 1.25rem/1 "VT323", "VT323 fallback", monospace;
   text-transform: uppercase;
   text-decoration: none;
   cursor: pointer;
@@ -2552,7 +2596,7 @@ textarea {
   gap: 10px 14px;
   padding: 12px clamp(16px, 3vw, 44px) 16px;
   border-top: 1px solid #404055;
-  font: 500 0.875rem "Geist Mono", monospace;
+  font: 500 0.875rem "Geist Mono", "Geist Mono fallback", monospace;
 }
 .relay-player button {
   min-height: 44px;
@@ -2637,7 +2681,7 @@ textarea {
 .relay-info {
   flex-basis: 100%;
   color: #b7b7da;
-  font: 0.8125rem/1.4 "Geist", sans-serif;
+  font: 0.8125rem/1.4 "Geist", "Geist fallback", sans-serif;
 }
 @media (max-width: 767px) {
   /* One world from the first paint: the server draws all three, and this shows Build at the size its lane keeps. */
@@ -2746,7 +2790,7 @@ textarea {
   height: auto;
   margin-right: 8px;
   vertical-align: middle;
-  font-family: "VT323", monospace;
+  font-family: "VT323", "VT323 fallback", monospace;
 }
 .task-facts {
   display: grid;

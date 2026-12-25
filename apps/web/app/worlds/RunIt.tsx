@@ -24,6 +24,10 @@ export function RunIt({ name, source }: { name: string; source: string | null })
           The demo’s agent is a script. When you use Codex or Claude Code instead, each sends the code it works on to its
           own model host.
         </p>
+        <p>
+          <b>{name} is not for you</b> if you want a hosted service, work without Linux and Docker, keep your code outside
+          GitHub, or want agents to merge without a person’s approval.
+        </p>
         {source && <a className="btn" href={source}>Read the source</a>}
       </div>
     </section>

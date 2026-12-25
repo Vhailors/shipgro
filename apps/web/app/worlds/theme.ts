@@ -5,7 +5,8 @@ import {
   motion,
 } from "../../../../packages/design/src/tokens";
 
-const font = (family: string, fallback: string) => `"${family}", ${fallback}`;
+// worlds.css declares each family and its "… fallback", a local font scaled to the same width.
+const font = (family: string, fallback: string) => `"${family}", "${family} fallback", ${fallback}`;
 const fallback = (family: string) =>
   /Mono|VT323/.test(family) ? "ui-monospace, monospace" : "system-ui, sans-serif";
 

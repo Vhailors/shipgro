@@ -11,6 +11,7 @@ export function SiteFooter() {
     <footer className="site-foot w-build">
       <a href={maker.url}>Made by {maker.name}</a>
       <a href="/blog">Blog</a>
+      <a href="/blog#guides">Guides</a>
       {who && (
         <nav aria-label="Legal and contact">
           <a href="/privacy">Privacy</a>

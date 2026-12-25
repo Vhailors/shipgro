@@ -2,11 +2,8 @@ import { displayName } from "../worlds/Brand";
 import { LegalPage, Operator } from "../worlds/LegalPage";
 import { contactPanel, pageMetadata } from "../site";
 
-export const metadata = pageMetadata(
-  "/privacy",
-  `Privacy · ${displayName()}`,
-  `What the ${displayName()} website processes when you visit it, who receives it and what you can ask for.`,
-);
+const about = `What the ${displayName()} website processes when you visit it, who receives it and what you can ask for.`;
+export const metadata = pageMetadata("/privacy", `Privacy · ${displayName()}`, about);
 
 const host = process.env.VERCEL ? "Vercel" : "Our hosting provider";
 const errors = process.env.SENTRY_DSN;
@@ -14,13 +11,13 @@ const errors = process.env.SENTRY_DSN;
 export default function Privacy() {
   const panel = contactPanel();
   return (
-    <LegalPage path="/privacy" title="Privacy notice">
+    <LegalPage path="/privacy" title="Privacy notice" about={about}>
       <p>
         This website shows an example with made-up data and the record of one demo run. It has no accounts,
         payments, advertising or analytics, and its public pages set no cookies.
       </p>
       <h2>Controller</h2>
-      <p>The controller under the GDPR is:</p>
+      <p>The controller under the <a href="https://eur-lex.europa.eu/eli/reg/2016/679/oj/eng">GDPR</a> is:</p>
       <Operator />
       <h2>Visiting the site</h2>
       <p>
@@ -44,7 +41,8 @@ export default function Privacy() {
           The contact panel sends us your email address, the subject you pick, your message and the address of the page
           you wrote from. Your browser sends them to raijuna.com, our own site on Vercel, which also uses your IP address
           for a short time to limit repeated messages. Resend delivers them to our mailbox, {panel.contact}, which
-          Namecheap hosts, and keeps its own copy for 30 days. This website stores none of it.
+          Namecheap hosts, and <a href="https://resend.com/pricing">keeps its own copy for 30 days</a> (its
+          pricing page, read on 24 December 2026). This website stores none of it.
         </p>
       )}
       <p>
@@ -54,14 +52,16 @@ export default function Privacy() {
       </p>
       <h2>Data outside the EU</h2>
       <p>
-        Where a provider processes data outside the EU, it does so under the EU–US Data Privacy Framework or the EU
-        standard contractual clauses.
+        Where a provider processes data outside the EU, it does so under the{" "}
+        <a href="https://eur-lex.europa.eu/eli/dec_impl/2023/1795/oj/eng">EU–US Data Privacy Framework</a> or the EU{" "}
+        <a href="https://eur-lex.europa.eu/eli/dec_impl/2021/914/oj/eng">standard contractual clauses</a>.
       </p>
       <h2>Your rights</h2>
       <p>
         You may ask for access, correction, deletion, restriction and a copy of your data, and object to processing
-        based on our interests. Write to the controller above. You may also complain to the data protection authority of
-        the EU country you live in or of the controller’s country.
+        based on our interests. Write to the controller above. You may also complain to the{" "}
+        <a href="https://www.edpb.europa.eu/about-edpb/our-members_en">data protection authority</a> of the EU
+        country you live in or of the controller’s country.
       </p>
       <h2>Copies run by others</h2>
       <p>

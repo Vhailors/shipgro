@@ -142,11 +142,11 @@ These settings tell the web app's public pages about your deployment. Set them b
 
 Search engines are told not to list the site until `SITE_URL` names a domain of your own; an address ending in `.vercel.app` stays hidden. Project rooms and the sample task are never listed.
 
-Each blog article is one file in `apps/web/app/blog/articles`, listed in `apps/web/app/blog/posts.ts`; the blog page, `/feed.xml`, the sitemap and `llms.txt` read that list. An article answers its title's question in the first two sentences, dates its sources and links one other Raijuna product with `rel="nofollow"`.
+Each blog article is one file in `apps/web/app/blog/articles`, listed in `apps/web/app/blog/posts.ts`; the blog page, `/feed.xml`, the sitemap and `llms.txt` read that list. The guides in `apps/web/app/guides/pages`, listed in `guides.ts` beside it, compare tools for people who are choosing one; they share the articles’ page, sitemap and `llms.txt`, and stay out of the feed. An article answers its title's question in the first two sentences, dates its sources and links one other Raijuna product with `rel="nofollow"`.
 
 The Contact button and its panel appear only at the addresses `apps/web/app/site.ts` lists, and only with `SITE_CONTACT` set. The panel posts to raijuna.com's message route, which refuses every address not on its own list, so a preview says the message was not sent. A copy at another address shows its operator's email in the footer instead.
 
-The footer and the structured data name Raijuna as the maker and publisher. If you publish a changed copy, set `maker` in `apps/web/app/site.ts` to yourself.
+The footer and the structured data name Raijuna as the maker and publisher. If you publish a changed copy, set `maker` in `apps/web/app/site.ts` to yourself, profiles included.
 
 ## Error reporting
 

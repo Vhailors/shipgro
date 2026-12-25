@@ -13,7 +13,17 @@ export function searchable() {
   return url !== null && !new URL(url).hostname.endsWith(".vercel.app");
 }
 
-export const maker = { name: "Raijuna", url: "https://www.raijuna.com" };
+export const maker = {
+  name: "Raijuna",
+  url: "https://www.raijuna.com",
+  // The profiles raijuna.com links as its own.
+  profiles: [
+    "https://x.com/vhailors",
+    "https://www.linkedin.com/in/dominik-raijuna-61549539b/",
+    "https://medium.com/@thraijuna",
+    "https://bsky.app/profile/raijuna.bsky.social",
+  ],
+};
 
 const makerHosts = ["shipgro.vercel.app", "shipgro.raijuna.com"];
 
@@ -50,14 +60,14 @@ export const description =
   "Follow one software change from the agents that build it, through a checked release, to what visitors did next. Self-hosted and open source.";
 
 // The date each public page's words last changed. The sitemap and the legal pages both show it.
-const updated = { "/": "2026-12-23", "/privacy": "2026-12-24", "/terms": "2026-12-24" };
+const updated = { "/": "2026-12-25", "/blog": "2026-12-25", "/privacy": "2026-12-24", "/terms": "2026-12-25" };
 export type PublicPath = keyof typeof updated;
 export const updatedOn = (path: PublicPath) => updated[path];
 export const publicPaths = () =>
-  (Object.keys(updated) as PublicPath[]).filter((path) => path === "/" || operator() !== null);
+  (Object.keys(updated) as PublicPath[]).filter((path) => path === "/" || path === "/blog" || operator() !== null);
 
 /** A page's own search and sharing address. Pages without it, such as project rooms, name none. */
-export const pageMetadata = (path: PublicPath | `/blog${string}`, title: string, about: string, type: "website" | "article" = "website") => ({
+export const pageMetadata = (path: PublicPath | `/blog/${string}` | `/guides/${string}`, title: string, about: string, type: "website" | "article" = "website") => ({
   title,
   description: about,
   ...(siteUrl() ? { alternates: { canonical: path, types: { "application/rss+xml": "/feed.xml" } } } : {}),
