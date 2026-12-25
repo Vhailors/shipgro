@@ -69,6 +69,7 @@ const provenance = new Map([
     `apps/web/public/real-run-${shot}.webp`,
     "photographed from this repository's own project room after npm run demo",
   ]),
+  ["apps/web/app/icon.png", "drawn for this repository from the header mark in apps/web/app/worlds/Brand.tsx"],
   ["apps/web/public/share.png", "drawn for this repository from its own design tokens and bundled fonts"],
 ]);
 const font = /\.(?:ttf|otf|woff2?)$/i;

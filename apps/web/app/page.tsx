@@ -25,18 +25,18 @@ const homeFacts = (name: string, source: string | null) => (site: string) => {
       publisher,
       { "@type": "WebSite", "@id": `${site}/#website`, name, url: `${site}/`, description, inLanguage: "en", about: app, publisher: by },
       {
-        "@type": "SoftwareApplication",
+        // Not SoftwareApplication: Google requires a rating or review there, and we have none.
+        "@type": "SoftwareSourceCode",
         ...app,
         name,
         description,
         url: `${site}/`,
         image: `${site}/share.png`,
-        applicationCategory: "DeveloperApplication",
-        operatingSystem: "Linux",
+        runtimePlatform: "Linux",
         isAccessibleForFree: true,
         offers: { "@type": "Offer", price: "0", priceCurrency: "USD" },
         license: "https://www.gnu.org/licenses/agpl-3.0.html",
-        ...(source ? { sameAs: source } : {}),
+        ...(source ? { codeRepository: source } : {}),
         publisher: by,
       },
     ],
@@ -296,10 +296,6 @@ export default function Home() {
                   <li>
                     <span>Health probe</span>
                     <span>every 5 min</span>
-                  </li>
-                  <li>
-                    <span>Release audit</span>
-                    <span>Mondays</span>
                   </li>
                 </ul>
               </>
