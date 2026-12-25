@@ -4,8 +4,8 @@ function Body() {
   return (
     <>
       <p className="post-lead">
-        Yes. ShipGro runs a separate reviewer and tester agent on every change with your own Codex or Claude Code sign-in,
-        and costs nothing itself. If you only want comments on pull requests that people write, Kodus or PR-Agent is the
+        Yes. ShipGro runs a separate reviewer and tester agent on every change its builder makes, with your own Codex API key or
+        Claude Code sign-in, and costs nothing itself. If you only want comments on pull requests that people write, Kodus or PR-Agent is the
         simpler choice.
       </p>
 

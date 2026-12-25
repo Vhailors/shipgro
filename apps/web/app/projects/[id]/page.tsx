@@ -22,13 +22,26 @@ import { reviewHead } from "../../../../../packages/integrations/src/github";
 import type { CSSProperties, ReactNode } from "react";
 import Split, { WorldName } from "../../worlds/Split";
 import { Reveal } from "../../worlds/Reveal";
-import { Brand } from "../../worlds/Brand";
+import { Brand, displayName } from "../../worlds/Brand";
+import { Facts, publisher } from "../../facts";
+import { pageMetadata } from "../../site";
 import { SiteNav } from "../../worlds/SiteHeader";
 import { SiteFooter } from "../../worlds/SiteFooter";
 
 export const dynamic = "force-dynamic";
+const samplePath = `/projects/${t.projectId}` as const;
+const samplePage = {
+  title: `Example task 015 · ${displayName()}`,
+  description: "An example of the next task ShipGro proposes after a release: the healthy release behind it, the visitors who stopped, and why it is worth a look.",
+};
 // Rooms are private and the sample task repeats the home page, so neither is ever listed.
-export const metadata = { robots: { index: false, follow: false } };
+export async function generateMetadata({ params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
+  return {
+    ...(id === t.projectId ? pageMetadata(samplePath, samplePage.title, samplePage.description) : {}),
+    robots: { index: false, follow: false },
+  };
+}
 
 function releaseAnchor(release: string) {
   return 'release-' + release.replaceAll(/[^a-zA-Z0-9-]/g, '-');
@@ -62,6 +75,7 @@ export default async function Project({
   if (id === t.projectId)
     return (
       <>
+      <Facts of={(site) => ({ "@type": "WebPage", name: samplePage.title, description: samplePage.description, url: site + samplePath, inLanguage: "en", isPartOf: { "@id": `${site}/#website` }, publisher })} />
       <main className="task-page" id={t.proposedTask.id}>
         <Split label="The next task in Build, with its reasons from Tend and Grow">
           <div className="row3 abar">

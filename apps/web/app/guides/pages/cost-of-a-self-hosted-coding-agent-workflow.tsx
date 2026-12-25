@@ -4,8 +4,8 @@ function Body() {
   return (
     <>
       <p className="post-lead">
-        The software can cost nothing; the model is the bill. Published figures from December 2026 put one AI code review
-        at about $0.05 to $1, and one build of ten issues with planning, review and tests at $19.23.
+        The software can cost nothing; the model is the bill. Published averages from late 2026 put one AI code review
+        at about $0.05 to $1. One build of ten issues with planning, review and tests cost $19.23 in February 2026.
       </p>
 
       <h2>The four parts of the bill</h2>
@@ -42,9 +42,9 @@ function Body() {
         <li>
           <b>Review only:</b> Kodus averaged its real reviews from 17 November to 16 December 2026. One review cost $0.05 with GLM
           Flash, $0.22 with Claude Haiku, $0.92 with Claude Opus and $0.96 with GPT Sol, and a pull request took 2.12
-          reviews.
+          reviews. For GPT Astra it had too few reviews to average and estimates $6.68.
         </li>
-        <li><b>A whole build:</b> SWE-AF lists $19.23 for ten issues and 79 agent calls on a small Claude model. The coder was 31% of it, the reviewer 18%.</li>
+        <li><b>A whole build:</b> SWE-AF lists $19.23 for ten issues and 79 agent calls on Claude Haiku 4.5, in February 2026. The coder was 31% of it, the reviewer 18%.</li>
         <li><b>A person with an agent:</b> Anthropic gives an average of $13 per developer and active day for Claude Code in companies.</li>
       </ul>
 
@@ -64,12 +64,13 @@ function Body() {
       <p>We have not published a run of ShipGro with a paid model yet, so we give no average of our own.</p>
 
       <h2>Sources</h2>
-      <p>All read on 24 December 2026. Prices are in US dollars without tax.</p>
+      <p>All read on 24 and 25 December 2026. Prices are in US dollars without tax.</p>
       <ul>
         <li><a href="https://platform.claude.com/docs/en/about-claude/pricing">Anthropic: model prices</a></li>
         <li><a href="https://code.claude.com/docs/en/costs">Anthropic: Claude Code costs</a></li>
         <li><a href="https://kodus.io/pricing/">Kodus: pricing and measured review costs</a></li>
         <li><a href="https://github.com/Agent-Field/SWE-AF">SWE-AF: cost by agent role</a></li>
+        <li><a href="https://github.com/Agent-Field/agentfield/pull/179">SWE-AF: the pull request that build made</a>, opened 16 February 2026</li>
         <li><a href="https://openhands.dev/pricing">OpenHands: pricing</a></li>
         <li><a href="https://github.com/pricing">GitHub: plans and draft pull requests</a></li>
       </ul>

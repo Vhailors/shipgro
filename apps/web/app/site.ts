@@ -60,14 +60,14 @@ export const description =
   "Follow one software change from the agents that build it, through a checked release, to what visitors did next. Self-hosted and open source.";
 
 // The date each public page's words last changed. The sitemap and the legal pages both show it.
-const updated = { "/": "2026-12-25", "/blog": "2026-12-25", "/privacy": "2026-12-24", "/terms": "2026-12-25" };
+const updated = { "/": "2026-12-25", "/blog": "2026-12-25", "/privacy": "2026-12-25", "/terms": "2026-12-25" };
 export type PublicPath = keyof typeof updated;
 export const updatedOn = (path: PublicPath) => updated[path];
 export const publicPaths = () =>
   (Object.keys(updated) as PublicPath[]).filter((path) => path === "/" || path === "/blog" || operator() !== null);
 
-/** A page's own search and sharing address. Pages without it, such as project rooms, name none. */
-export const pageMetadata = (path: PublicPath | `/blog/${string}` | `/guides/${string}`, title: string, about: string, type: "website" | "article" = "website") => ({
+/** A page's own search and sharing address. Pages without it, such as private project rooms, name none. */
+export const pageMetadata = (path: PublicPath | `/blog/${string}` | `/guides/${string}` | `/projects/${string}`, title: string, about: string, type: "website" | "article" = "website") => ({
   title,
   description: about,
   ...(siteUrl() ? { alternates: { canonical: path, types: { "application/rss+xml": "/feed.xml" } } } : {}),

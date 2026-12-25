@@ -18,8 +18,8 @@ function Body() {
       <h2>Free tools that open pull requests</h2>
       <ul>
         <li>
-          <b>ShipGro</b> (AGPL-3.0): a builder writes the change, a reviewer and a tester check it, and the run waits. After
-          you approve, you press Ship it and ShipGro opens the draft.
+          <b>ShipGro</b> (AGPL-3.0): a builder writes the change, a reviewer and a tester check it, and the run waits. Only
+          when an owner or operator presses Ship it does ShipGro open the draft.
         </li>
         <li>
           <b>OpenHands Agent Canvas</b> (MIT): watches GitHub, GitLab, Jira or Linear for a label and opens a pull request. Its default is a
@@ -30,7 +30,7 @@ function Body() {
           need LangChain’s hosted agent service.
         </li>
         <li>
-          <b>SWE-AF</b> (Apache-2.0): opens its pull request ready for review, not as a draft, and only when you turn that on.
+          <b>SWE-AF</b> (Apache-2.0): by default opens its pull request ready for review, not as a draft. A setting turns that off.
         </li>
       </ul>
       <p>Free means the tool. You still pay your model provider, or use a subscription your agent supports.</p>
@@ -42,8 +42,8 @@ function Body() {
         change, and opens the draft.
       </p>
       <p>
-        It never merges, never force-pushes and never writes to your default branch. It refuses a diff that differs from
-        the one you approved, and a diff that touches <code>.github/workflows/</code>.
+        It never merges, never force-pushes and never writes to your default branch. Your first press of Ship it
+        approves one exact diff; it refuses any other for that change, and any diff that touches <code>.github/workflows/</code>.
       </p>
 
       <h2>Make GitHub hold the line as well</h2>
@@ -63,13 +63,14 @@ function Body() {
       </p>
 
       <h2>Sources</h2>
-      <p>All read on 24 December 2026.</p>
+      <p>All read on 24 and 25 December 2026.</p>
       <ul>
         <li><a href="https://docs.openhands.dev/openhands/usage/agent-canvas/prebuilt/issue-to-pr">OpenHands: issue to pull request</a></li>
         <li><a href="https://openhands.dev/pricing">OpenHands: licence and price</a></li>
         <li><a href="https://github.com/langchain-ai/open-swe">Robin (Open SWE): README</a></li>
         <li><a href="https://github.com/langchain-ai/open-swe/blob/main/docs/CUSTOMIZATION.md">Robin: customization, with draft pull requests</a></li>
         <li><a href="https://github.com/Agent-Field/SWE-AF">SWE-AF: README</a></li>
+        <li><a href="https://github.com/Agent-Field/SWE-AF/blob/main/swe_af/execution/schemas.py">SWE-AF: settings, with the pull request default</a></li>
         <li><a href="https://github.com/pricing">GitHub: plans and draft pull requests</a></li>
         <li><a href="https://github.com/Vhailors/shipgro#draft-pull-requests">ShipGro: draft pull requests</a></li>
       </ul>
