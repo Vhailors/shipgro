@@ -59,6 +59,7 @@ import {
   liveChange,
   recordProposal,
   recordSignal,
+  releaseCommits,
   type Tend,
   type Release,
 } from "../../../packages/tend/src/decisions.ts";
@@ -1513,7 +1514,7 @@ async function handle(req: IncomingMessage, res: ServerResponse, door = false) {
               env.GROW_RELEASE_URL!,
               tenant,
               project,
-              r.sha,
+              releaseCommits(row.snapshot as Tend, r),
             )).catch(() => {
               throw new Failure(422);
             });

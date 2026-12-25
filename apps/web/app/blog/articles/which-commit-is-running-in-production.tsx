@@ -86,7 +86,7 @@ function Body() {
         A check that depends on somebody remembering it gets skipped. In ShipGro, the Tend part does it for each release you
         approve with Observe ticked, once you have set a release URL. It asks the live address until the page answers 200 with the approved commit, or a time limit ends. If the limit ends first, it opens an incident that keeps the last
         answer. It deploys nothing itself. The approved commit is the last one in the pull request; merging on GitHub makes a
-        new one, which does not match.
+        new one, which Tend also accepts if the pull request was merged at the commit you approved.
       </p>
       <figure>
         <img
