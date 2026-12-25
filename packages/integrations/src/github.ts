@@ -9,7 +9,8 @@ import { z } from 'zod';
 const numeric = z.number().int().positive().safe();
 const sha = z.string().regex(/^[a-f0-9]{40}$/);
 const base = z.object({repository:z.object({id:numeric}), installation:z.object({id:numeric})});
-export type Source = {key:string; kind:'task'|'gate'|'change'; updated:string; title:string; sha?:string; passed?:boolean; closed?:boolean};
+/** A change's sha is its pull request's head; merged is the commit GitHub landed that head as, known only once it merged. */
+export type Source = {key:string; kind:'task'|'gate'|'change'; updated:string; title:string; sha?:string; merged?:string; passed?:boolean; closed?:boolean};
 export function verifyDelivery(raw:Buffer,signature:unknown,secret:string){
   if(secret.length<32 || typeof signature!=='string' || !/^sha256=[a-f0-9]{64}$/.test(signature)) return false;
   return timingSafeEqual(createHmac('sha256',secret).update(raw).digest(),Buffer.from(signature.slice(7),'hex'));
@@ -30,7 +31,9 @@ export function sourceEvent(event:string,raw:Buffer, installation:number,reposit
     }
     const c=z.object({number:numeric,title:z.string().max(512),state:z.enum(['open','closed']),updated_at:z.string().datetime(),head:z.object({sha}).optional()}).parse(item);
     if(c.number!==id || (event==='pull_request' && !c.head)) throw Error('wrong resource');
-    return {...common,title:c.title,updated:c.updated_at,sha:c.head?.sha,closed:c.state==='closed'};
+    // Before a merge GitHub names a test merge in merge_commit_sha, so pullProgress reads it only with merged_at set.
+    const merged=event==='pull_request'?pullProgress(item).merged:null;
+    return {...common,title:c.title,updated:c.updated_at,sha:c.head?.sha,...(merged?{merged}:{}),closed:c.state==='closed'};
   },entity};
 }
 export async function canonicalSource(path:string,token:string){

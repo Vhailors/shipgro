@@ -1322,9 +1322,11 @@ async function roomPages(
     [
       "--input-type=module",
       "-e",
-      `import next from 'next';import {createServer} from 'node:http';import {existsSync} from 'node:fs';const dev=!existsSync('apps/web/.next/BUILD_ID');const app=next({dev,dir:'apps/web',...(dev?{conf:{distDir:'.next/room-test'}}:{})});await app.prepare();const s=createServer(app.getRequestHandler());s.listen(0,'127.0.0.1',()=>console.log('ROOM_TEST_PORT='+s.address().port));`,
+      `import next from 'next';import {createServer} from 'node:http';import {existsSync} from 'node:fs';const dev=!existsSync('.next/BUILD_ID');const app=next({dev,dir:'.',...(dev?{conf:{distDir:'.next/room-test'}}:{})});await app.prepare();const s=createServer(app.getRequestHandler());s.listen(0,'127.0.0.1',()=>console.log('ROOM_TEST_PORT='+s.address().port));`,
     ],
     {
+      // Next resolves the imports of next.config.ts against the working folder.
+      cwd: "apps/web",
       env: { ...process.env, ...webEnv, ROOM_API: api, NEXT_TELEMETRY_DISABLED: "1" },
       stdio: ["ignore", "pipe", "inherit"],
     },
@@ -1801,7 +1803,7 @@ test('live release: proof-checked URL, worker probe by commit, Live receipt and 
   await once(site,'listening');t.after(()=>site.close());
   const zone:Record<string,{a?:string;aaaa?:string;txt?:string;delayMs?:number}>={};
   const dns=await dnsStandIn(t,zone);
-  const {db,tenant,project,other,reviewer,operator,token,request,ok,start,hook,until}=await loopStack(t,{TEND_DNS_SERVER:dns,TEND_LIVE_STUB_ORIGIN:'http://127.0.0.1:'+(site.address() as {port:number}).port,TEND_LIVE_WINDOW_SECONDS:'3'});
+  const {db,tenant,project,other,reviewer,operator,token,request,ok,start,hook,until,base}=await loopStack(t,{TEND_DNS_SERVER:dns,TEND_LIVE_STUB_ORIGIN:'http://127.0.0.1:'+(site.address() as {port:number}).port,TEND_LIVE_WINDOW_SECONDS:'3'});
   const txt=`project=${tenant}/${project}`, publicAddress='93.184.215.14';
   Object.assign(zone,{'live.shipgro.test':{a:publicAddress},'_shipgro.live.shipgro.test':{txt},'noproof.shipgro.test':{a:publicAddress},'private.shipgro.test':{a:'10.0.0.7'},'_shipgro.private.shipgro.test':{txt},'dual.shipgro.test':{a:publicAddress,aaaa:'fd000000000000000000000000000007'},'_shipgro.dual.shipgro.test':{txt},'docs6.shipgro.test':{a:publicAddress,aaaa:'3fff0000000000000000000000000007'},'_shipgro.docs6.shipgro.test':{txt},'foreign.shipgro.test':{a:publicAddress},'_shipgro.foreign.shipgro.test':{txt:`project=${tenant}/${other}`}});
   await db`insert into memberships values(${tenant},${other},'outsider','owner'),(${tenant},${project},'viewer','viewer')`;
@@ -1875,6 +1877,23 @@ test('live release: proof-checked URL, worker probe by commit, Live receipt and 
   assert.equal(proposedTend.timeline.at(-1).message,`Fix proposed for incident ${incident.incidentId}: change ${proposed.subjectId} "${fix.title}"`);
   assert.deepEqual([proposedTend.version,proposedTend.incident,proposedTend.active,proposedTend.observing],[incident.version,true,incident.active,undefined],'the proposal changes no release decision');
   assert.deepEqual((await ok('ship')).filter((p:{change:string})=>p.change===proposed.subjectId),[],'nothing is pushed');
+
+  // A merge on GitHub makes a new commit: once GitHub reports it for the approved head, the same answer is the release.
+  await hook('pull_request',{number:7,title:'Faster signup',state:'closed',updated_at:new Date(Date.now()+1000).toISOString(),merged_at:new Date().toISOString(),merge_commit_sha:'d'.repeat(40),head:{sha}});
+  const landing=await ok('tend',await promote());await ok('tend',{op:'execute',id:landing.approval.id});
+  const landed=await until(async()=>{const s=await ok('tend');return s.observation?s:undefined});
+  assert.deepEqual([landed.incident,landed.active.sha,landed.observation.sha],[false,sha,'d'.repeat(40)]);
+  assert.match(landed.timeline.at(-1).message,/merge of c{40}\) healthy/);
+  const [room]=await roomPages(base,tenant,project,await token('owner'),1);
+  assert.ok(room.includes('Commit matched')&&room.includes('Merge of the approved commit')&&!room.includes('Wrong commit'),'the room says the page served the merge');
+  const mergedReceipt=await (await fetch((await ok('grow',{op:'share',id:brief.id})).share.url)).text();
+  assert.ok(mergedReceipt.includes('this commit, as merged, on the live release')&&mergedReceipt.includes(sha)&&mergedReceipt.includes('d'.repeat(40)),'the receipt names both commits');
+  await ok('grow',{op:'unshare',id:brief.id});
+  // Any commit that is not that merge still opens an incident.
+  served.sha='e'.repeat(40);
+  const later=await ok('tend',await promote());await ok('tend',{op:'execute',id:later.approval.id});
+  const drifted=await until(async()=>{const s=await ok('tend');return s.observation?s:undefined});
+  assert.deepEqual([drifted.incident,drifted.observation.sha],[true,'e'.repeat(40)]);
 
   // Revalidation: the accepted domain now resolves to a private address, so the worker connects nowhere.
   zone['live.shipgro.test']={a:'10.0.0.8'};served.hosts.length=0;served.sha=sha;
@@ -1990,6 +2009,11 @@ test('live observation window and preview recovery', async () => {
   assert.equal(recordProbe(s,o.id,{status:200,sha,at:o.inside}),true);
   assert.deepEqual([s.incident,s.observation?.environment,s.active?.template],[false,'live','signup']);
   assert.deepEqual(s.good,preview,'live health never becomes the rollback target');
+  // GitHub merged the pull request at a commit nobody approved, so that merge is not this release.
+  o=await livePromotion();
+  observe(s,{key:'pulls/9',kind:'change',updated:at,title:'Faster signup',sha:'b'.repeat(40),merged:'a'.repeat(40),closed:true});
+  assert.equal(recordProbe(s,o.id,{status:200,sha:'a'.repeat(40),at:o.inside}),true);assert.ok(s.observing,'a merge of another head never counts');
+  observe(s,{key:'pulls/9',kind:'change',updated:at,title:'Faster signup',sha});
   o=await livePromotion();
   assert.equal(expireObservation(s,o.id,o.late),true);
   assert.deepEqual([s.incident,s.observation?.status],[true,0],'a window with no answer opens an incident');

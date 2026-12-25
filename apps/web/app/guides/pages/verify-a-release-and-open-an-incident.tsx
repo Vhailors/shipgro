@@ -37,7 +37,7 @@ function Body() {
           <tbody>
             <tr><th scope="row">Setup</th><td>A few lines of YAML</td><td>A ShipGro installation, a GitHub App that can reach it, a DNS record and a release URL</td></tr>
             <tr><th scope="row">Needs</th><td>GitHub Actions</td><td>A GitHub pull request with a passing check. Deploy it any way you like</td></tr>
-            <tr><th scope="row">Compares with</th><td>The commit that started the workflow</td><td>The commit a person approved: the last one in the pull request</td></tr>
+            <tr><th scope="row">Compares with</th><td>The commit that started the workflow</td><td>The commit a person approved, the last one in the pull request, or the commit GitHub made by merging it</td></tr>
             <tr><th scope="row">On a mismatch</th><td>The step fails; you add the issue</td><td>Opens an incident with the last answer it got</td></tr>
             <tr><th scope="row">If the workflow never ran</th><td>Nothing notices</td><td>The time runs out and the incident opens</td></tr>
           </tbody>
@@ -59,8 +59,8 @@ function Body() {
       <h2>How Tend does it</h2>
       <ol>
         <li>You approve a release with Observe ticked. Tend stores its full commit.</li>
-        <li>You deploy exactly that commit; Tend deploys nothing. Merging on GitHub makes a new commit, which does not match, so deploy before you merge.</li>
-        <li>Tend requests the release URL every second until it gets HTTP 200 with that commit in the <code>X-Release-Sha</code> header.</li>
+        <li>You deploy that commit, or merge the pull request on GitHub and deploy the result; Tend deploys nothing. Merging makes a new commit, and Tend accepts it only if the pull request was merged at the commit you approved.</li>
+        <li>Tend requests the release URL every second until it gets HTTP 200 with one of those two commits in the <code>X-Release-Sha</code> header.</li>
         <li>After ten minutes without a match, or the time you set, it opens an incident and keeps the last answer.</li>
       </ol>
       <p>

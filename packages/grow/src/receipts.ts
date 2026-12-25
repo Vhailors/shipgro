@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { ShipReceipt } from "../../contracts/src/receipt.ts";
-import type { Tend } from "../../tend/src/decisions.ts";
+import { releaseCommits, type Tend } from "../../tend/src/decisions.ts";
 import { httpsUrl, windowMs, type Campaign } from "./campaigns.ts";
 
 export const tokenPattern = /^[A-Za-z0-9_-]{32}$/;
@@ -17,7 +17,7 @@ export function publishReceipt(c: Campaign, tend: Tend | undefined, title: strin
     !active || !seen ||
     active.change !== source.change || active.sha !== source.sha || active.digest !== source.digest ||
     seen.digest !== source.digest || seen.status !== 200 || tend.incident || tend.observing ||
-    (seen.environment === "live" && seen.sha !== source.sha)
+    (seen.environment === "live" && !releaseCommits(tend, active).includes(seen.sha ?? ""))
   )
     throw Error("Release health not confirmed");
   const token = randomBytes(24).toString("base64url"), at = new Date().toISOString();
@@ -32,6 +32,7 @@ export function publishReceipt(c: Campaign, tend: Tend | undefined, title: strin
       .map((x) => ({ name: x.title.slice(0, 200), passed: x.passed === true })),
     health: { status: seen.status, observedAt: seen.at },
     environment: seen.environment ?? "sample",
+    ...(seen.environment === "live" && seen.sha && seen.sha !== source.sha ? { merged: seen.sha } : {}),
   };
   (c.shareLog ??= []).push({ at, actor, action: "published" });
 }
@@ -50,6 +51,7 @@ export function receiptView(c: Campaign): ShipReceipt {
     environment: share.environment ?? "sample",
     title: share.title,
     commit: c.source!.sha,
+    ...(share.merged ? { merged: share.merged } : {}),
     checks: share.checks,
     release: c.source!.digest,
     health: share.health,
@@ -110,9 +112,9 @@ footer{margin-top:28px;font-size:14px;color:var(--muted)}
 </style></head><body><main>
 <p class="label">Ship receipt</p>
 <h1>${escape(r.title)}</h1>
-${r.environment === "live" ? '<p class="sample live">Live: Tend observed this commit on the live release</p>' : '<p class="sample">Sample: recorded on a local preview, not a live deployment</p>'}
+${r.environment === "live" ? '<p class="sample live">Live: Tend observed this commit' + (r.merged ? ", as merged," : "") + ' on the live release</p>' : '<p class="sample">Sample: recorded on a local preview, not a live deployment</p>'}
 <dl>
-${row("Commit", escape(r.commit), true)}
+${row("Commit", escape(r.commit), true)}${r.merged ? "\n" + row("Merged as", escape(r.merged), true) : ""}
 ${row("Checks", escape(l.checks) + (r.checks.length ? " · " + r.checks.map((c) => escape(c.name)).join(", ") : ""))}
 ${row("Release", escape(r.release), true)}
 ${row("Health", `<span class="${r.health.status === 200 ? "ok" : ""}">${escape(l.health)}</span> · observed ${escape(r.health.observedAt)}`)}

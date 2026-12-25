@@ -1,15 +1,15 @@
 import { Fragment } from "react";
-import type { Tend } from "../../../../../packages/tend/src/decisions";
+import { releaseCommits, type Tend } from "../../../../../packages/tend/src/decisions";
 import { RefreshObservation } from "./RefreshObservation";
 
 type Snapshot = Tend | null | undefined;
 
-function responseSummary(answer: { status: number; sha?: string | null } | undefined, approved: string) {
+function responseSummary(answer: { status: number; sha?: string | null } | undefined, commits: string[]) {
   if (!answer) return "No response yet.";
   if (!answer.status) return "The release URL did not answer.";
   if (answer.status !== 200) return `The page returned HTTP ${answer.status}.`;
   if (!answer.sha) return "The last response had no commit header.";
-  if (answer.sha !== approved) return "The page served a different commit.";
+  if (!commits.includes(answer.sha)) return "The page served a different commit.";
   return "Tend has not confirmed an in-window match.";
 }
 
@@ -30,9 +30,10 @@ function releaseGuidance(snapshot: Snapshot) {
     detail: "An owner or operator can approve a release action, then execute it separately.",
     brief: "A brief needs an active, healthy release in Tend.",
   };
+  const commits = releaseCommits(snapshot, active);
   if (observing) return {
     state: "observing", label: "Still observing", title: "Wait for a match.",
-    detail: `${responseSummary(observing.last, active.sha)} Tend checks for the approved commit until the deadline.`,
+    detail: `${responseSummary(observing.last, commits)} Tend checks for the approved commit, or the one GitHub makes by merging it, until the deadline.`,
     brief: "Tend has not confirmed the release yet. Wait for observation to finish.",
   };
   if (!observation || observation.digest !== active.digest) return {
@@ -52,11 +53,11 @@ function releaseGuidance(snapshot: Snapshot) {
   // The worker settles the window. A matching last probe or an acknowledged incident cannot settle it here.
   if (incident) return {
     state: "expired", label: "Window expired", title: "Hold the launch brief.",
-    detail: `${responseSummary(observation, active.sha)} Check the external deployment. Retry and rollback only test the local preview.`,
+    detail: `${responseSummary(observation, commits)} Check the external deployment. Retry and rollback only test the local preview.`,
     brief: "The observation window closed without a match. Acknowledging the incident does not clear it.",
   };
   if (
-    observation.status !== 200 || observation.sha !== active.sha ||
+    observation.status !== 200 || !observation.sha || !commits.includes(observation.sha) ||
     !observation.url || !/^[a-f0-9]{40}$/.test(active.sha)
   ) return {
     state: "unconfirmed", label: "Unconfirmed", title: "Hold the launch brief.",
@@ -65,7 +66,7 @@ function releaseGuidance(snapshot: Snapshot) {
   };
   return {
     state: "matched", matched: true, label: "Commit matched", title: "Check the page.",
-    detail: "The page served the approved commit at the time shown. Check the page and campaign setup next.",
+    detail: `The page served the ${observation.sha === active.sha ? "approved commit" : "merge of the approved commit"} at the time shown. Check the page and campaign setup next.`,
     brief: "Tend matched the commit. Grow still needs a separate page audit and campaign setup.",
   };
 }
@@ -82,8 +83,9 @@ function CommitEvidence({ snapshot, evidence }: { snapshot: Tend; evidence: stri
   const url = observing ? observing.url : observation?.url;
   const checks = sources.filter(source => source.kind === "gate" && source.sha === active.sha);
   const returned = answer?.sha;
-  const different = returned && returned !== active.sha;
-  const showFull = different && returned.slice(0, 8) === active.sha.slice(0, 8);
+  const merged = returned && returned !== active.sha && releaseCommits(snapshot, active).includes(returned);
+  const different = returned && returned !== active.sha && !merged;
+  const showFull = (different || merged) && returned.slice(0, 8) === active.sha.slice(0, 8);
   const events = timeline.filter(event => event.release === `${active.digest} / ${active.sha}`);
   const response = answer?.status ? `HTTP ${answer.status}` : observing && !answer ? "No response yet" : "No response";
   return (
@@ -104,6 +106,7 @@ function CommitEvidence({ snapshot, evidence }: { snapshot: Tend; evidence: stri
             <dd className={!returned || different ? "warning" : undefined}>
               {returned ? (showFull ? returned : returned.slice(0, 8)) : "Missing"}
               {different && " · Wrong commit"}
+              {merged && " · Merge of the approved commit"}
             </dd>
           </div>
         )}

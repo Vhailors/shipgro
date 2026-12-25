@@ -98,6 +98,8 @@ export type Campaign = {
     health: { status: number; observedAt: string };
     // Absent on receipts published before live observation existed; those were all sample.
     environment?: "sample" | "live";
+    // The merge of the approved commit, when the live release served that.
+    merged?: string;
   };
   shareLog?: { at: string; actor: string; action: "published" | "revoked" }[];
   state: "draft" | "scheduled" | "reconciliation" | "published" | "blocked";
@@ -188,7 +190,7 @@ export async function auditPage(
   raw: string,
   tenant: string,
   project: string,
-  sha: string,
+  commits: string[],
 ) {
   const page = httpsUrl(raw),
     signal = AbortSignal.timeout(6000);
@@ -205,7 +207,7 @@ export async function auditPage(
     )
       throw Error("Robots policy blocks audit");
     const result = await boundedPage(page, signal);
-    if (result.status !== 200 || result.headers["x-release-sha"] !== sha)
+    if (result.status !== 200 || !commits.includes(String(result.headers["x-release-sha"])))
       throw Error("Released page not confirmed");
     const doc = parser.parse(result.body),
       sitemapUrl = new URL(

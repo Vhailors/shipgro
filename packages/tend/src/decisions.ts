@@ -54,13 +54,20 @@ export function setTarget(s:Tend,actor:string,url:string|null){
  if(url===null){if(!s.target)throw Error('no release URL');delete s.target;audit(s,actor,'Live release URL removed');return;}
  s.target={url,at:new Date().toISOString()};audit(s,actor,'Live release URL set to '+url);
 }
+// The commits a live page may serve for a release: the approved one and, once GitHub merged the pull request at exactly
+// that head, the commit the merge made. A pull request merged at another head adds none.
+export function releaseCommits(s:Pick<Tend,'sources'>,r:Pick<Release,'change'|'sha'>){
+ const merged=s.sources.find(x=>x.kind==='change' && x.key===r.change && x.sha===r.sha)?.merged;
+ return merged?[r.sha,merged]:[r.sha];
+}
+const serves=(s:Tend,r:Release,sha:string|null|undefined)=>!!sha && releaseCommits(s,r).includes(sha);
 // Applies one worker probe of the release under observation. Only an answer inside the window can count: a miss is
 // kept as the last answer without changing the version, so a pending approval or acknowledgement survives each attempt,
 // and an answer after the deadline closes the observation on that last in-window answer instead.
 export function recordProbe(s:Tend,id:string,p:Probe){
  const o=s.observing;if(!o || o.id!==id || !s.active)return false;
  if(Date.parse(p.at)>=Date.parse(o.until))return expireObservation(s,id,p.at);
- if(p.status===200 && p.sha===s.active.sha){settle(s,o,p,true);return true;}
+ if(p.status===200 && serves(s,s.active,p.sha)){settle(s,o,p,true);return true;}
  o.last=p;return true;
 }
 // Closes an observation whose window ended with no matching answer; the worker calls it without probing again.
@@ -73,13 +80,13 @@ export function expireObservation(s:Tend,id:string,at:string){
 function settle(s:Tend,o:NonNullable<Tend['observing']>,p:Probe,healthy:boolean){
  const release=s.active!;
  delete s.observing;s.observation={status:p.status,digest:release.digest,at:p.at,environment:'live',sha:p.sha,url:o.url};s.incident=!healthy;s.acknowledged=false;opened(s);
- audit(s,'tend',`live ${o.url}: ${p.status?'HTTP '+p.status:'no answer'}${p.error?' ('+p.error+')':''}, X-Release-Sha ${p.sha??'missing'}${healthy?' healthy':' incident opened'}`);s.timeline[s.timeline.length-1].release=release.digest+' / '+release.sha;
+ audit(s,'tend',`live ${o.url}: ${p.status?'HTTP '+p.status:'no answer'}${p.error?' ('+p.error+')':''}, X-Release-Sha ${p.sha??'missing'}${healthy && p.sha!==release.sha?' (merge of '+release.sha+')':''}${healthy?' healthy':' incident opened'}`);s.timeline[s.timeline.length-1].release=release.digest+' / '+release.sha;
 }
-// The release Tend has confirmed on the owner's live URL, by its commit. A preview observation never counts, because
+// The release Tend has confirmed on the owner's live URL, by its commit or the commit its merge made. A preview observation never counts, because
 // visitors do not use the preview.
 export function liveRelease(s:Tend){
  const r=s.active,o=s.observation;
- return r && o?.environment==='live' && o.status===200 && o.sha===r.sha && !s.incident && !s.observing?r:undefined;
+ return r && o?.environment==='live' && o.status===200 && serves(s,r,o.sha) && !s.incident && !s.observing?r:undefined;
 }
 export const liveChange=(s:Tend)=>liveRelease(s)?.projectChange;
 // Each opened incident gets its own id, which a fix proposal names so that pressing it again finds the same change;
@@ -90,12 +97,12 @@ function opened(s:Tend){if(s.incident)s.incidentId=randomUUID();else delete s.in
 export function incidentBrief(s:Tend){
  const r=s.active,o=s.observation;
  if(!s.incident || !s.incidentId || !r || !o)throw Error('no incident');
- const release=r.digest+' / '+r.sha;
+ const release=r.digest+' / '+r.sha, merged=releaseCommits(s,r)[1];
  const failing=s.sources.filter(x=>x.kind==='gate' && x.sha===r.sha && !x.passed).map(x=>`${x.key} ${x.title}`);
  const probe=s.timeline.findLast(e=>e.release===release && e.message.includes('incident opened'));
  return [
   `Tend incident ${s.incidentId} on release ${r.change} ${release}.`,
-  `Last observation: ${o.environment==='live'?'live '+o.url:'local preview'} at ${o.at}, status ${o.status?'HTTP '+o.status:'no answer'}, X-Release-Sha ${o.environment==='live'?o.sha??'missing':'not read on the local preview'}, approved commit ${r.sha}.`,
+  `Last observation: ${o.environment==='live'?'live '+o.url:'local preview'} at ${o.at}, status ${o.status?'HTTP '+o.status:'no answer'}, X-Release-Sha ${o.environment==='live'?o.sha??'missing':'not read on the local preview'}, approved commit ${r.sha}${merged?', merged as '+merged:''}.`,
   `Failing check runs: ${failing.length?failing.join('; '):'none on this commit'}.`,
   `Probe: ${probe?.message??'no probe text recorded'}`,
  ].join('\n');
