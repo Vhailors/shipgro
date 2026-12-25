@@ -43,7 +43,7 @@ function Body() {
             <tr>
               <th scope="row">Code hosts</th>
               <td>GitHub, GitLab and Bitbucket</td>
-              <td>GitHub and GitLab; more on Enterprise</td>
+              <td>GitHub, GitLab and Bitbucket; more on Enterprise</td>
               <td>GitHub</td>
             </tr>
             <tr>
@@ -71,8 +71,8 @@ function Body() {
 
       <h2>Where ShipGro is better</h2>
       <p>
-        The order is fixed and a person stands in it. A reviewer and a tester check each diff in their own sandboxes, the
-        run waits for your approval, and Ship it opens a draft that ShipGro itself can never merge. After you deploy, Tend
+        The order is fixed and a person stands in it. In each agent run a reviewer and a tester check the diff in their
+        own sandboxes, and the run waits for your decision. Ship it opens a draft that ShipGro itself can never merge. After you deploy, Tend
         asks the live address which commit it runs and opens an incident if it is the wrong one.
       </p>
 
@@ -84,14 +84,14 @@ function Body() {
       </p>
 
       <h2>Sources</h2>
-      <p>All read on 24 December 2026. Prices are in US dollars and can change.</p>
+      <p>All read on 24 and 25 December 2026. Prices are in US dollars and can change.</p>
       <ul>
         <li><a href="https://devin.ai/pricing">Devin: plans and pricing</a></li>
         <li><a href="https://docs.devin.ai/enterprise/deployment/overview">Devin: enterprise deployment</a></li>
         <li><a href="https://openhands.dev/pricing">OpenHands: pricing</a></li>
         <li><a href="https://docs.openhands.dev/overview/introduction">OpenHands: products and where they run</a></li>
         <li><a href="https://docs.openhands.dev/openhands/usage/agent-canvas/overview">OpenHands: Agent Canvas, with local models</a></li>
-        <li><a href="https://docs.openhands.dev/openhands/usage/agent-canvas/prebuilt/issue-to-pr">OpenHands: GitHub and GitLab issues</a></li>
+        <li><a href="https://docs.openhands.dev/openhands/usage/agent-canvas/prebuilt/issue-to-pr">OpenHands: issue to pull request, with its code hosts</a></li>
         <li><a href="https://docs.openhands.dev/enterprise">OpenHands: code hosts on Enterprise</a></li>
         <li><a href="https://github.com/Vhailors/shipgro">ShipGro: source and setup</a></li>
       </ul>

@@ -1,6 +1,7 @@
 import type { Guide } from "../guides";
 
 const steps = `permissions:
+  contents: read # keep what your deploy step needs, too
   issues: write
 
 steps:
@@ -50,7 +51,10 @@ function Body() {
         answer contains the text you expect, and fails when the attempts are used up. Your site has to print its commit at that URL.
       </p>
       <pre className="own-code">{steps}</pre>
-      <p>We wrote this from the two manuals and have not run it in a project of ours. Try it with a wrong commit before you trust it.</p>
+      <p>
+        Naming one permission takes away all the others, so the list has to include every one your deployment uses.
+      </p>
+      <p>We wrote this from the manuals and have not run it in a project of ours. Try it with a wrong commit before you trust it.</p>
 
       <h2>How Tend does it</h2>
       <ol>
@@ -78,10 +82,11 @@ function Body() {
       </p>
 
       <h2>Sources</h2>
-      <p>All read on 24 December 2026.</p>
+      <p>All read on 24 and 25 December 2026.</p>
       <ul>
         <li><a href="https://github.com/KaliCZ/verify-deployment">verify-deployment: README</a></li>
         <li><a href="https://cli.github.com/manual/gh_issue_create">GitHub CLI: gh issue create</a></li>
+        <li><a href="https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#permissions">GitHub: permissions in a workflow</a></li>
         <li><a href="https://github.com/Vhailors/shipgro#live-release-observation">ShipGro: live release observation</a></li>
       </ul>
     </>

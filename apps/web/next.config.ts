@@ -37,6 +37,12 @@ const contentSecurityPolicy = [
 ].join("; ");
 
 const nextConfig: NextConfig = {
+  // The guides are listed on the blog page, so a shortened guide address lands on that list.
+  async redirects() {
+    return [{ source: "/guides", destination: "/blog#guides", permanent: true }];
+  },
+  // Every visitor gets the title and description in the head, also on the example room, which is built on request.
+  htmlLimitedBots: /.*/,
   async headers() {
     return [
       {
