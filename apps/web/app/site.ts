@@ -56,6 +56,12 @@ export function contactPanel() {
   return contact && makersOwn() ? { ...messageRoute, contact } : null;
 }
 
+/** Where this deployment's public pages count their visits, or null on a copy, which counts none. */
+export function visitCounter() {
+  const site = siteUrl();
+  return site && makersOwn() ? { url: "https://www.raijuna.com/api/visit", site } : null;
+}
+
 export const description =
   "Follow one software change from the agents that build it, through a checked release, to what visitors did next. Self-hosted and open source.";
 
@@ -70,6 +76,8 @@ export const publicPaths = () =>
 export const pageMetadata = (path: PublicPath | `/blog/${string}` | `/guides/${string}` | `/projects/${string}`, title: string, about: string, type: "website" | "article" = "website") => ({
   title,
   description: about,
+  // Public pages see when a visitor came from another page here. Other sites still learn nothing, and rooms keep no-referrer.
+  referrer: "same-origin" as const,
   ...(siteUrl() ? { alternates: { canonical: path, types: { "application/rss+xml": "/feed.xml" } } } : {}),
   openGraph: { type, title, description: about, url: path, images: [shareImage] },
 });
