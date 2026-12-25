@@ -13,6 +13,11 @@ export default function Privacy() {
   return (
     <LegalPage path="/privacy" title="Privacy notice" about={about}>
       <p>
+        When you visit this site, {host} receives your connection data, such as your IP address.
+        {errors && " If a page fails, Sentry receives a technical report without your identity."}
+        {panel && " If you use the contact panel, your message passes through our own site raijuna.com and Resend to our mailbox at Namecheap."}
+      </p>
+      <p>
         This website shows an example with made-up data and the record of one demo run. It has no accounts,
         payments, advertising or analytics, and its public pages set no cookies.
       </p>

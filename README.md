@@ -1,6 +1,6 @@
 # ShipGro
 
-Follow a product change from implementation to release and feedback. ShipGro is open source and runs on your own machine; nobody hosts it for you. The example on its website is made up, and the run shown there is a recording of the demo below; neither represents customer activity.
+ShipGro is free, open-source software that takes one code change from AI agents through your approval and a checked release to what visitors did next. It runs on your own machine; nobody hosts it for you. The example on its website is made up, and the run shown there is a recording of the demo below; neither represents customer activity.
 
 ## Quickstart: a first agent run
 

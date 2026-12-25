@@ -5,14 +5,20 @@ import { day, type Post } from "../posts";
 const header = `// next.config.ts
 import { execFileSync } from "node:child_process";
 
-const commit =
-  process.env.VERCEL_GIT_COMMIT_SHA ??
-  execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim();
+function fromGit() {
+  try {
+    return execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim();
+  } catch {
+    return undefined;
+  }
+}
+const commit = process.env.VERCEL_GIT_COMMIT_SHA ?? fromGit();
 
 export default {
-  headers: async () => [
-    { source: "/(.*)", headers: [{ key: "X-Release-Sha", value: commit }] },
-  ],
+  headers: async () =>
+    commit
+      ? [{ source: "/(.*)", headers: [{ key: "X-Release-Sha", value: commit }] }]
+      : [],
 };`;
 
 function Body() {
@@ -40,8 +46,8 @@ function Body() {
       </p>
       <pre className="own-code">{header}</pre>
       <p>
-        Vercel sets <code>VERCEL_GIT_COMMIT_SHA</code> to the commit that triggered the deployment. The second line covers
-        a build on your own machine. If neither gives a commit, leave the header out: a missing answer is honest, and
+        Vercel sets <code>VERCEL_GIT_COMMIT_SHA</code> to the commit that triggered the deployment. Git covers a build on
+        your own machine. If neither gives a commit, the code leaves the header out: a missing answer is honest, and
         “unknown” in a log looks like a version.
       </p>
       <p>Other builds have a place for it already:</p>
@@ -133,6 +139,6 @@ export const post: Post = {
   description:
     "Ask the running site, not the deployment tool: put the commit in a response header and compare it with the one you approved. With commands to copy.",
   date: "2026-12-23",
-  updated: "2026-12-24",
+  updated: "2026-12-25",
   Body,
 };

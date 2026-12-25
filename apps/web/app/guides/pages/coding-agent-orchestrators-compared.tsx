@@ -42,7 +42,7 @@ function Body() {
             <tr>
               <th scope="row">How it ends</th>
               <td>Your approval, then a draft pull request; it never merges</td>
-              <td>A pull request marked ready for review, if you turn that on</td>
+              <td>A pull request marked ready for review, unless you turn that off</td>
               <td>A draft pull request; can merge after people approve in review</td>
               <td>Your workflow decides; its demo lands accepted pull requests</td>
             </tr>
@@ -74,7 +74,7 @@ function Body() {
       <h2>Pick SWE-AF for one large goal</h2>
       <p>
         It breaks a goal into issues, works on them in parallel and can resume after a crash. It is also the one with a
-        published bill: ten issues, 79 agent calls, $19.23. ShipGro takes one change at a time through its roles and has no
+        published bill, for a build in February 2026: ten issues, 79 agent calls, $19.23. ShipGro takes one change at a time through its roles and has no
         such figure yet.
       </p>
 
@@ -86,7 +86,7 @@ function Body() {
 
       <h2>Pick Symphony to work through a board</h2>
       <p>
-        It polls Linear, GitHub Issues or Jira and keeps Codex on each issue until it is done. OpenAI publishes it as a
+        It polls Linear, GitHub Issues, Jira, Asana or GitLab and keeps Codex on each issue until it is done. OpenAI publishes it as a
         specification and an experimental version, so expect to shape it yourself.
       </p>
 
@@ -98,10 +98,12 @@ function Body() {
       </p>
 
       <h2>Sources</h2>
-      <p>All read on 24 December 2026.</p>
+      <p>All read on 24 and 25 December 2026.</p>
       <ul>
         <li><a href="https://github.com/Agent-Field/SWE-AF">SWE-AF: README, with the cost table</a></li>
-        <li><a href="https://github.com/Agent-Field/SWE-AF/blob/main/docs/ARCHITECTURE.md">SWE-AF: architecture</a></li>
+        <li><a href="https://github.com/Agent-Field/SWE-AF/blob/main/docs/ARCHITECTURE.md">SWE-AF: architecture, for the roles</a>; it still says “draft PR”</li>
+        <li><a href="https://github.com/Agent-Field/SWE-AF/blob/main/swe_af/execution/schemas.py">SWE-AF: settings, with the pull request default</a></li>
+        <li><a href="https://github.com/Agent-Field/agentfield/pull/179">SWE-AF: the pull request behind the bill</a>, opened 16 February 2026</li>
         <li><a href="https://github.com/langchain-ai/open-swe">Robin (Open SWE): README</a></li>
         <li><a href="https://github.com/langchain-ai/open-swe/blob/main/docs/CUSTOMIZATION.md">Robin: customization, with draft pull requests</a></li>
         <li><a href="https://github.com/langchain-ai/open-swe/blob/main/docs/reference/human-review.md">Robin: human review and merging</a></li>

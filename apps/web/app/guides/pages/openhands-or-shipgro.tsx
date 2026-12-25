@@ -72,8 +72,8 @@ function Body() {
 
       <h2>Where ShipGro is better</h2>
       <p>
-        You do not assemble the process; it is the product. The reviewer and tester cannot be skipped, the approval sits in
-        front of GitHub, and the work does not end at the merge. ShipGro also drafts the launch post and records what visitors
+        You do not assemble the process; it is the product. Every agent run includes a reviewer and a tester, the
+        approval sits in front of GitHub, and the work does not end at the merge. ShipGro also drafts the launch post and records what visitors
         who agreed to be counted did within seven days.
       </p>
 
@@ -84,11 +84,11 @@ function Body() {
         also use both, since each hands you an ordinary pull request.
       </p>
 
-      <h2>Neither fits if</h2>
-      <ul>
-        <li>nobody on the team wants to run a server or keep Docker up to date;</li>
-        <li>your code may not go to an outside model and you have no model of your own.</li>
-      </ul>
+      <h2>When neither fits</h2>
+      <p>
+        Both send your code to a model. If it may not leave your network and you have no model of your own, take neither. And
+        if nobody on the team wants to run a server, ShipGro is out; OpenHands hosts a free version, but for one user only.
+      </p>
 
       <h2>Sources</h2>
       <p>All read on 24 December 2026. Prices are in US dollars and can change.</p>
