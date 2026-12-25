@@ -17,10 +17,10 @@ function Body() {
       <h2>How ShipGro links them</h2>
       <ol>
         <li>Tend sees the approved commit on your live address and marks the release healthy.</li>
-        <li>Grow drafts a campaign for that release. Without a healthy release there is nothing to announce.</li>
-        <li>A second person approves the time, and Grow posts to Mastodon with a link of its own.</li>
+        <li>You ask Grow for a campaign for that release. It reads the released page and takes its title as the first draft, for you to edit. It refuses when your robots.txt blocks any path.</li>
+        <li>A second person approves the time, and Grow posts to Mastodon with a link of its own. For now only the followers of one locked account see the post.</li>
         <li>Visitors who agree are counted for seven days. The rest are not.</li>
-        <li>Grow proposes the next change, which keeps a link back to the post and the release.</li>
+        <li>After three counted visits, or when you add a note yourself, Grow proposes the next change. It keeps a link back to the post and the release.</li>
       </ol>
       <p>
         You can publish the result as a ship receipt: one page with the commit, the checks, the post and the visits. You can
@@ -33,7 +33,7 @@ function Body() {
           <thead><tr><th scope="col" /><th scope="col">ShipGro</th><th scope="col">Postiz and Plausible</th></tr></thead>
           <tbody>
             <tr><th scope="row">Price to host yourself</th><td>Free, AGPL-3.0</td><td>Both free, both AGPL-3.0</td></tr>
-            <tr><th scope="row">Where it can post</th><td>Mastodon only</td><td>Every network Postiz supports, once you have set up an app on each</td></tr>
+            <tr><th scope="row">Where it can post</th><td>Mastodon only, to the followers of one locked account</td><td>Every network Postiz supports, once you have set up an app on each</td></tr>
             <tr><th scope="row">What it measures</th><td>Visits through the post’s link, with consent, for seven days</td><td>All traffic to your site, and campaigns through tagged links</td></tr>
             <tr><th scope="row">Knows the release</th><td>Yes, by its commit</td><td>No. You write a note on the chart, if your Plausible version has notes</td></tr>
             <tr><th scope="row">Work for you</th><td>One installation</td><td>Two installations and a naming habit</td></tr>
@@ -43,7 +43,7 @@ function Body() {
 
       <h2>Where Postiz and Plausible are better</h2>
       <p>
-        In reach and in numbers. ShipGro cannot post to X, LinkedIn or Instagram, and it is no replacement for web
+        In reach and in numbers. ShipGro cannot post to X, LinkedIn or Instagram, or publicly on Mastodon, and it is no replacement for web
         statistics: it does not show your other traffic, your top pages or where visitors come from.
       </p>
 

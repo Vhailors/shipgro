@@ -19,7 +19,7 @@ function Body() {
       <ul>
         <li>
           <b>ShipGro</b> (AGPL-3.0): a builder writes the change, a reviewer and a tester check it, and the run waits. Only
-          when an owner or operator presses Ship it does ShipGro open the draft.
+          when an owner or operator presses Ship it does ShipGro open the draft. It needs Linux and Docker.
         </li>
         <li>
           <b>OpenHands Agent Canvas</b> (MIT): watches GitHub, GitLab, Jira or Linear for a label and opens a pull request. Its default is a
@@ -30,7 +30,7 @@ function Body() {
           need LangChain’s hosted agent service.
         </li>
         <li>
-          <b>SWE-AF</b> (Apache-2.0): by default opens its pull request ready for review, not as a draft. A setting turns that off.
+          <b>SWE-AF</b> (Apache-2.0): opens its pull request ready for review and has no draft step. You can switch its pull requests off, not turn them into drafts.
         </li>
       </ul>
       <p>Free means the tool. You still pay your model provider, or use a subscription your agent supports.</p>
@@ -40,6 +40,10 @@ function Body() {
         It acts as a GitHub App that you create and install on one repository. For each draft it asks for a one-hour token
         with write access to contents and pull requests, pushes one commit to a branch named <code>shipgro/</code> plus the
         change, and opens the draft.
+      </p>
+      <p>
+        That takes some setup: ShipGro’s API has to run on a host with Git and the App’s key. The standard Compose installation
+        has neither, so Ship it says there that draft pull requests are not configured.
       </p>
       <p>
         It never merges, never force-pushes and never writes to your default branch. Your first press of Ship it

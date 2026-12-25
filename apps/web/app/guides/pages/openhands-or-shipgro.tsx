@@ -31,7 +31,7 @@ function Body() {
             </tr>
             <tr>
               <th scope="row">Agents</th>
-              <td>Its own agent with any model, Claude Code or Codex</td>
+              <td>Its own agent with any model, Claude Code, Codex, Gemini CLI, Pi or OpenCode</td>
               <td>Claude Code or Codex</td>
             </tr>
             <tr>
@@ -73,8 +73,9 @@ function Body() {
       <h2>Where ShipGro is better</h2>
       <p>
         You do not assemble the process; it is the product. Every agent run includes a reviewer and a tester, the
-        approval sits in front of GitHub, and the work does not end at the merge. ShipGro also drafts the launch post and records what visitors
-        who agreed to be counted did within seven days.
+        approval sits in front of GitHub, and the work does not end at the pull request. Once
+        a release is healthy, ShipGro can start a launch post for the followers of one locked Mastodon account and, for seven
+        days, count the visits of people who agree to it.
       </p>
 
       <h2>A test that takes one afternoon</h2>
@@ -91,11 +92,12 @@ function Body() {
       </p>
 
       <h2>Sources</h2>
-      <p>All read on 24 December 2026. Prices are in US dollars and can change.</p>
+      <p>All read on 24 and 25 December 2026. Prices are in US dollars and can change.</p>
       <ul>
         <li><a href="https://openhands.dev/pricing">OpenHands: pricing</a></li>
         <li><a href="https://docs.openhands.dev/overview/introduction">OpenHands: products</a></li>
         <li><a href="https://docs.openhands.dev/openhands/usage/agent-canvas/setup">OpenHands: install Agent Canvas</a></li>
+        <li><a href="https://docs.openhands.dev/openhands/usage/agent-canvas/acp-agents">OpenHands: other agents it runs</a></li>
         <li><a href="https://docs.openhands.dev/openhands/usage/agent-canvas/prebuilt/issue-to-pr">OpenHands: issue to pull request</a></li>
         <li><a href="https://docs.openhands.dev/openhands/usage/use-cases/software-factory">OpenHands: Software Factory</a></li>
         <li><a href="https://github.com/Vhailors/shipgro">ShipGro: source and setup</a></li>
