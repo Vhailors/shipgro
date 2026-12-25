@@ -1,6 +1,6 @@
 import { displayName } from "../worlds/Brand";
 import { LegalPage, Operator } from "../worlds/LegalPage";
-import { contactPanel, pageMetadata } from "../site";
+import { contactPanel, pageMetadata, visitCounter } from "../site";
 
 const about = `What the ${displayName()} website processes when you visit it, who receives it and what you can ask for.`;
 export const metadata = pageMetadata("/privacy", `Privacy · ${displayName()}`, about);
@@ -10,6 +10,7 @@ const errors = process.env.SENTRY_DSN;
 
 export default function Privacy() {
   const panel = contactPanel();
+  const counter = visitCounter();
   return (
     <LegalPage path="/privacy" title="Privacy notice" about={about}>
       <p>
@@ -19,7 +20,8 @@ export default function Privacy() {
       </p>
       <p>
         This website shows an example with made-up data and the record of one demo run. It has no accounts,
-        payments, advertising or analytics, and its public pages set no cookies.
+        payments{counter ? " or advertising" : ", advertising or analytics"}, and its public pages set no cookies.
+        {counter && " We count page visits without following anyone."}
       </p>
       <h2>Controller</h2>
       <p>The controller under the <a href="https://eur-lex.europa.eu/eli/reg/2016/679/oj/eng">GDPR</a> is:</p>
@@ -30,6 +32,18 @@ export default function Privacy() {
         address, the time, the page asked for and your browser’s name. Legal basis: Art. 6 (1) (f) GDPR, our interest in
         delivering the site and keeping it secure.
       </p>
+      {counter && (
+        <>
+          <h2>Counting visits</h2>
+          <p>
+            We count how often each public page is opened. Your browser tells our own site raijuna.com the page and where
+            you came from: a search engine, an AI assistant, a social network, another website, another page here, or
+            directly. We store the day, the site, the page, that group and a number, for 13 months. We set no cookie for
+            this and store nothing about you or your device. Your IP address is used in memory for one minute, to stop
+            floods. Legal basis: Art. 6 (1) (f) GDPR, our interest in knowing which pages are read.
+          </p>
+        </>
+      )}
       {errors && (
         <>
           <h2>Error reports</h2>
