@@ -2,17 +2,18 @@ import { displayName, sourceUrl } from "../worlds/Brand";
 import { LegalPage, Operator } from "../worlds/LegalPage";
 import { operator, pageMetadata } from "../site";
 
-export const metadata = pageMetadata(
-  "/terms",
-  `Terms · ${displayName()}`,
-  `The terms for using the ${displayName()} website: a free page about open-source software you run yourself.`,
-);
+const about = `The terms for using the ${displayName()} website: a free page about open-source software you run yourself.`;
+export const metadata = pageMetadata("/terms", `Terms · ${displayName()}`, about);
 
 export default function Terms() {
   const source = sourceUrl();
   const contact = operator()?.contact;
   return (
-    <LegalPage path="/terms" title="Terms of use">
+    <LegalPage path="/terms" title="Terms of use" about={about}>
+      <p>
+        These terms cover your use of this website, a free description of the open-source software {displayName()}. They do
+        not cover the software itself, which has its own licence, the AGPL-3.0.
+      </p>
       <h2>Who runs this site</h2>
       <Operator />
       <h2>What the site offers</h2>
@@ -31,8 +32,8 @@ export default function Terms() {
       <p>Do not use the site to break the law, disturb its operation or try to get around its security.</p>
       <h2>Software and content</h2>
       <p>
-        {source ? <>The software’s <a href={source}>source code</a> is</> : "The software is"} available under the GNU
-        Affero General Public License, version 3, with the exceptions its notice file lists. That licence, not these
+        {source ? <>The software’s <a href={source}>source code</a> is</> : "The software is"} available under the{" "}
+        <a href="https://www.gnu.org/licenses/agpl-3.0.html">GNU Affero General Public License, version 3</a>, with the exceptions its notice file lists. That licence, not these
         terms, governs copying, changing and running it.
       </p>
       <h2>Liability</h2>

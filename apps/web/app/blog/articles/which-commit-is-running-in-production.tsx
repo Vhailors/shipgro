@@ -103,7 +103,7 @@ function Body() {
       <p>
         The right commit can also be hidden from search. A test address often sends <code>X-Robots-Tag: noindex</code>, and
         if that setting follows the site to its real domain, the page works for every visitor and Google leaves it out.{" "}
-        <a href="https://getseoscaler.com" rel="nofollow">SEO Scaler</a>, another Raijuna product, lists the pages that
+        <a href="https://getseoscaler.com/library/site-audit" rel="nofollow">SEO Scaler</a>, another Raijuna product, lists the pages that
         carry noindex when it audits a site.
       </p>
 
@@ -123,7 +123,6 @@ function Body() {
         <li><a href="https://kubernetes.io/docs/concepts/containers/images/">Kubernetes: images</a>, changed 14 February 2026</li>
         <li><a href="https://developers.google.com/search/docs/crawling-indexing/block-indexing">Google: block indexing with noindex</a>, changed 10 December 2025</li>
       </ul>
-      <p className="mono">Written with AI help, read and approved by a person.</p>
     </>
   );
 }
@@ -134,6 +133,6 @@ export const post: Post = {
   description:
     "Ask the running site, not the deployment tool: put the commit in a response header and compare it with the one you approved. With commands to copy.",
   date: "2026-12-23",
-  updated: "2026-12-23",
+  updated: "2026-12-24",
   Body,
 };

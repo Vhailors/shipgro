@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { notFound } from "next/navigation";
+import { Facts, pageFacts } from "../facts";
 import { operator, updatedOn, type PublicPath } from "../site";
 import { SiteFooter } from "./SiteFooter";
 import { SiteHeader } from "./SiteHeader";
@@ -17,10 +18,11 @@ export function Operator() {
   );
 }
 
-export function LegalPage({ path, title, children }: { path: PublicPath; title: string; children: ReactNode }) {
+export function LegalPage({ path, title, about, children }: { path: PublicPath; title: string; about: string; children: ReactNode }) {
   if (!operator()) notFound();
   return (
     <>
+      <Facts of={pageFacts("WebPage", path, title, about)} />
       <SiteHeader />
       <main className="legal w-tend">
         <article>

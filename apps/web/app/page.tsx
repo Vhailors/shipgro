@@ -11,21 +11,19 @@ import { RealRun } from "./worlds/RealRun";
 import { RunIt } from "./worlds/RunIt";
 import { SiteNav } from "./worlds/SiteHeader";
 import { SiteFooter } from "./worlds/SiteFooter";
-import { description, maker, pageMetadata, siteUrl } from "./site";
+import { Facts, publisher } from "./facts";
+import { description, pageMetadata } from "./site";
 
 export const metadata = pageMetadata("/", `${displayName()}: follow one change from code to release`, description);
 
-/** Schema.org facts for search and answer engines, or null until the site has an address. */
-function structuredData(name: string, source: string | null) {
-  const site = siteUrl();
-  if (!site) return null;
-  const publisher = { "@id": `${maker.url}/#organization` };
+/** The site, the software and their maker. */
+const homeFacts = (name: string, source: string | null) => (site: string) => {
+  const by = { "@id": publisher["@id"] };
   const app = { "@id": `${site}/#software` };
-  return JSON.stringify({
-    "@context": "https://schema.org",
+  return {
     "@graph": [
-      { "@type": "Organization", ...publisher, name: maker.name, url: maker.url },
-      { "@type": "WebSite", "@id": `${site}/#website`, name, url: `${site}/`, description, inLanguage: "en", about: app, publisher },
+      publisher,
+      { "@type": "WebSite", "@id": `${site}/#website`, name, url: `${site}/`, description, inLanguage: "en", about: app, publisher: by },
       {
         "@type": "SoftwareApplication",
         ...app,
@@ -36,13 +34,14 @@ function structuredData(name: string, source: string | null) {
         applicationCategory: "DeveloperApplication",
         operatingSystem: "Linux",
         isAccessibleForFree: true,
+        offers: { "@type": "Offer", price: "0", priceCurrency: "USD" },
         license: "https://www.gnu.org/licenses/agpl-3.0.html",
         ...(source ? { sameAs: source } : {}),
-        publisher,
+        publisher: by,
       },
     ],
-  }).replaceAll("<", "\\u003c");
-}
+  };
+};
 
 const row = (className: string, cell: (w: World) => ReactNode) => (
   <div className={"row3 " + className}>
@@ -144,14 +143,13 @@ function ResultsTicket() {
 export default function Home() {
   const name = displayName();
   const source = sourceUrl();
-  const facts = structuredData(name, source);
   return (
     <>
-    {facts && <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: facts }} />}
+    <Facts of={homeFacts(name, source)} />
     <main className="site">
-      <h1 className="sr-only">
-        {name}: make it, ship it, grow it. One change, followed through three
-        worlds.
+      <h1 className="what w-build">
+        {name} is free, open-source software that takes one code change from AI agents through your approval and a checked
+        release to what visitors did next.
       </h1>
       <Split label="Build, Tend and Grow side by side" followWorldLinks>
         <RelayProvider>
