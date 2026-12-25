@@ -56,7 +56,7 @@ function Body() {
 
       <h2>Keep the bill in sight</h2>
       <ul>
-        <li>Use the expensive model for one role and a cheap one for the rest. ShipGro lets you choose the agent for each role.</li>
+        <li>Where a tool allows it, use the expensive model for one role and a cheap one for the rest. ShipGro lets you choose Codex or Claude Code for each role, but not the model.</li>
         <li>Limit the repairs. ShipGro stops after two for the checks and two for the failure report.</li>
         <li>Set a spending limit with the model provider. A limit there holds even when a tool misbehaves.</li>
         <li>Run ten real changes and divide. Your own average beats every number on this page.</li>
@@ -70,7 +70,7 @@ function Body() {
         <li><a href="https://code.claude.com/docs/en/costs">Anthropic: Claude Code costs</a></li>
         <li><a href="https://kodus.io/pricing/">Kodus: pricing and measured review costs</a></li>
         <li><a href="https://github.com/Agent-Field/SWE-AF">SWE-AF: cost by agent role</a></li>
-        <li><a href="https://github.com/Agent-Field/agentfield/pull/179">SWE-AF: the pull request that build made</a>, opened 16 February 2026</li>
+        <li><a href="https://github.com/Agent-Field/agentfield/pull/179">SWE-AF: the pull request that build made</a>, opened 16 February 2026 and closed unmerged</li>
         <li><a href="https://openhands.dev/pricing">OpenHands: pricing</a></li>
         <li><a href="https://github.com/pricing">GitHub: plans and draft pull requests</a></li>
       </ul>

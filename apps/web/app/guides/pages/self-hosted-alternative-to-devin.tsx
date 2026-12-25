@@ -18,31 +18,31 @@ function Body() {
           <tbody>
             <tr>
               <th scope="row">Price</th>
-              <td>Free plan with a light quota, Pro $20, Max $200 and Teams $80 a month; Enterprise by quote</td>
+              <td>Free desktop app with a light quota. Cloud agents from Pro, $20 a month, or with a 30-day $200 credit if you have a ChatGPT plan. Max $200; Teams $80 for up to 100 people, as shared credit, with more usage extra; Enterprise by quote</td>
               <td>Free for one shared identity; Teams $500 a month for 10 users; Enterprise by quote</td>
               <td>Free; there is no paid plan</td>
             </tr>
             <tr>
               <th scope="row">Source code</th>
               <td>Not offered under an open-source licence on its price page</td>
-              <td>Open, MIT</td>
+              <td>Open, MIT for Agent Canvas</td>
               <td>Open, AGPL-3.0</td>
             </tr>
             <tr>
               <th scope="row">Where it runs</th>
-              <td>Cognition’s cloud. In a dedicated deployment, Cognition hosts a separate environment for you</td>
+              <td>Cognition’s cloud, a dedicated one on Enterprise, or its desktop app. With Outposts, a session works on machines you choose, but the agent loop and its model stay in Cognition’s cloud</td>
               <td>Your computer, a server, Docker or its free hosted version</td>
               <td>Your own Linux machine with Docker</td>
             </tr>
             <tr>
               <th scope="row">Models</th>
-              <td>OpenAI, Claude, Gemini and SpaceXAI models</td>
-              <td>Any model with your key, or Claude Code and Codex</td>
+              <td>OpenAI, Claude, Gemini and SpaceXAI models, and its own SWE model</td>
+              <td>Any model with your key, or another agent such as Claude Code, Codex or Gemini CLI</td>
               <td>Codex or Claude Code, chosen for each role</td>
             </tr>
             <tr>
               <th scope="row">Code hosts</th>
-              <td>GitHub, GitLab and Bitbucket</td>
+              <td>GitHub, GitLab and Bitbucket; Azure DevOps on Enterprise</td>
               <td>GitHub, GitLab and Bitbucket; more on Enterprise</td>
               <td>GitHub</td>
             </tr>
@@ -60,7 +60,8 @@ function Body() {
       <p>
         You sign up and start. There is no server to look after, it works with Slack and Jira on the plans that include
         them, and its agent has a shell, a browser and an editor of its own. ShipGro has none of those chat integrations and
-        asks you to run everything yourself.
+        asks you to run everything yourself. If Devin only has to reach your own network, Outposts may be enough; you then
+        run and secure the machines.
       </p>
 
       <h2>Where OpenHands is better</h2>
@@ -87,9 +88,12 @@ function Body() {
       <p>All read on 24 and 25 December 2026. Prices are in US dollars and can change.</p>
       <ul>
         <li><a href="https://devin.ai/pricing">Devin: plans and pricing</a></li>
+        <li><a href="https://devin.ai/outposts">Devin: Outposts, sessions on your own machines</a></li>
         <li><a href="https://docs.devin.ai/enterprise/deployment/overview">Devin: enterprise deployment</a></li>
         <li><a href="https://openhands.dev/pricing">OpenHands: pricing</a></li>
         <li><a href="https://docs.openhands.dev/overview/introduction">OpenHands: products and where they run</a></li>
+        <li><a href="https://docs.openhands.dev/openhands/usage/agent-canvas/setup">OpenHands: systems it installs on</a></li>
+        <li><a href="https://docs.openhands.dev/openhands/usage/agent-canvas/acp-agents">OpenHands: other agents it runs</a></li>
         <li><a href="https://docs.openhands.dev/openhands/usage/agent-canvas/overview">OpenHands: Agent Canvas, with local models</a></li>
         <li><a href="https://docs.openhands.dev/openhands/usage/agent-canvas/prebuilt/issue-to-pr">OpenHands: issue to pull request, with its code hosts</a></li>
         <li><a href="https://docs.openhands.dev/enterprise">OpenHands: code hosts on Enterprise</a></li>

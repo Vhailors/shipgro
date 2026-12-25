@@ -73,7 +73,7 @@ function Body() {
       <h2>What the others are</h2>
       <ul>
         <li>
-          <b>OpenHands Agent Canvas</b> runs its own agent, Claude Code or Codex. By default the backend runs directly on
+          <b>OpenHands Agent Canvas</b> runs its own agent, Claude Code, Codex, Gemini CLI, Pi or OpenCode. By default the backend runs directly on
           your machine; its setup page tells you to use Docker when you want a sandbox. It is free and MIT-licensed.
         </li>
         <li>
@@ -85,7 +85,7 @@ function Body() {
       <h2>When ShipGro is the wrong choice</h2>
       <p>
         It needs Linux and Docker, works with GitHub only and has no hosted version. It also expects some setup: a runner,
-        a credential file for each agent and a GitHub App. For a quick question to one agent, that is too much.
+        a credential file for each agent, a GitHub App and, for draft pull requests, its API on a host with Git. For a quick question to one agent, that is too much.
       </p>
 
       <h2>Try the sandboxes first</h2>
