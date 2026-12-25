@@ -20,7 +20,7 @@ One change passes through three parts, and a person approves every step that rea
 
 - Build: a planner, a builder, a reviewer and a tester agent work on the change in sandboxes and save its diff.
 - Tend: compares the approved commit with the commit the live page reports, and opens an incident when they differ.
-- Grow: drafts the launch post, and turns what visitors did into the next proposed task.
+- Grow: on request, starts a post about a healthy release for the followers of one locked Mastodon account, then counts the visits of people who agree, and proposes the next task.
 
 ## Run it yourself
 

@@ -83,9 +83,10 @@ function Body() {
 
       <h2>Let something else compare them</h2>
       <p>
-        A check that depends on somebody remembering it gets skipped. In ShipGro, the Tend part does it after every release you
-        approve. It asks the live address until the page answers 200 with the approved commit, or a time limit ends. If
-        the limit ends first, it opens an incident that keeps the last answer. It deploys nothing itself.
+        A check that depends on somebody remembering it gets skipped. In ShipGro, the Tend part does it for each release you
+        approve with Observe ticked, once you have set a release URL. It asks the live address until the page answers 200 with the approved commit, or a time limit ends. If the limit ends first, it opens an incident that keeps the last
+        answer. It deploys nothing itself. The approved commit is the last one in the pull request; merging on GitHub makes a
+        new one, which does not match.
       </p>
       <figure>
         <img
@@ -109,8 +110,8 @@ function Body() {
       <p>
         The right commit can also be hidden from search. A test address often sends <code>X-Robots-Tag: noindex</code>, and
         if that setting follows the site to its real domain, the page works for every visitor and Google leaves it out.{" "}
-        <a href="https://getseoscaler.com/library/site-audit" rel="nofollow">SEO Scaler</a>, another Raijuna product, lists the pages that
-        carry noindex when it audits a site.
+        <a href="https://getseoscaler.com/features/site-audit" rel="nofollow">SEO Scaler</a>, another Raijuna product, looks for
+        noindex on every page it reads when it audits a site.
       </p>
 
       <h2>The short version</h2>
@@ -120,7 +121,7 @@ function Body() {
       </p>
 
       <h2>Sources</h2>
-      <p>All read on 23 December 2026.</p>
+      <p>Read on 23 December 2026 unless a line says otherwise.</p>
       <ul>
         <li><a href="https://vercel.com/docs/environment-variables/system-environment-variables">Vercel: system environment variables</a></li>
         <li><a href="https://vercel.com/docs/instant-rollback">Vercel: Instant Rollback</a></li>
@@ -128,6 +129,7 @@ function Body() {
         <li><a href="https://pkg.go.dev/runtime/debug#BuildSetting">Go: build settings in a program</a></li>
         <li><a href="https://kubernetes.io/docs/concepts/containers/images/">Kubernetes: images</a>, changed 14 February 2026</li>
         <li><a href="https://developers.google.com/search/docs/crawling-indexing/block-indexing">Google: block indexing with noindex</a>, changed 10 December 2025</li>
+        <li><a href="https://docs.github.com/en/pull-requests/reference/pull-request-merges">GitHub: what a merge does to the commits</a>, read on 25 December 2026</li>
       </ul>
     </>
   );
