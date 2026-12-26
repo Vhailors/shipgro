@@ -1636,7 +1636,20 @@ textarea {
   text-transform: uppercase;
 }
 #screenshots { grid-column: 1 / -1; border-bottom: 3px solid #fff; }
-#screenshots .shots { max-width: 920px; }
+.fix { gap: 24px; }
+.fix-steps { display: grid; gap: 40px; }
+.fix-steps li { display: grid; align-content: start; gap: 14px; }
+.real .fix-steps h3 { margin-top: 0; }
+.fix-steps img { display: block; width: 100%; height: auto; border: 2px solid var(--line); }
+.real .fix-steps b { color: var(--ink); font-weight: 500; }
+.real .own-code [data-line="removed"] { color: #ff8fd2; }
+.fix-truth { display: grid; gap: 24px; padding-top: 24px; border-top: 1px solid var(--line); }
+.fix-truth dt { color: var(--acc); }
+.fix-truth dd { margin: 6px 0 0; max-width: 64ch; color: #b7b7da; line-height: 1.6; }
+@media (min-width: 900px) {
+  .fix-steps { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 28px; }
+  .fix-truth { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
 .real .own-eyebrow { color: var(--acc); }
 .own-title { font-size: clamp(40px, 5vw, 64px); }
 .run-it .own-title { font-size: clamp(34px, 3.6vw, 46px); }
