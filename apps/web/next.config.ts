@@ -1,4 +1,5 @@
 import { execFileSync } from "node:child_process";
+import { PHASE_DEVELOPMENT_SERVER, PHASE_PRODUCTION_BUILD } from "next/constants";
 import type { NextConfig } from "next";
 import { withSentryConfig } from "@sentry/nextjs/config";
 import { contactPanel, searchable, visitCounter } from "./app/site";
@@ -77,7 +78,7 @@ const nextConfig: NextConfig = {
   },
 };
 
-export default withSentryConfig(nextConfig, {
+const config = withSentryConfig(nextConfig, {
   // Source maps upload to the installation's own Sentry project, only when the host provides SENTRY_ORG,
   // SENTRY_PROJECT and SENTRY_AUTH_TOKEN.
   org: process.env.SENTRY_ORG,
@@ -93,3 +94,10 @@ export default withSentryConfig(nextConfig, {
   telemetry: false,
   silent: !process.env.CI,
 });
+
+export default function configure(phase: string) {
+  if (phase === PHASE_PRODUCTION_BUILD || phase === PHASE_DEVELOPMENT_SERVER) {
+    execFileSync(process.execPath, ["prepare-blog.mjs", phase], { stdio: "inherit" });
+  }
+  return config;
+}

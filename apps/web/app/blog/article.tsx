@@ -49,7 +49,7 @@ export function articlePages(posts: Post[], path: Path, section: ReactNode) {
               <p className="mono">{section}, <time dateTime={post.date}>{day(post.date)}</time>{post.updated !== post.date && <>, updated <time dateTime={post.updated}>{day(post.updated)}</time></>}, by <a href={maker.url} rel="author">{maker.name}</a></p>
               <h1 className="h">{post.title}</h1>
               <post.Body />
-              <p className="mono">Written with AI help, read and approved by a person.</p>
+              <p className="mono">Written with AI assistance and checked before publication.</p>
             </article>
           </main>
           <SiteFooter />

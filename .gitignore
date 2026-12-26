@@ -35,3 +35,7 @@ backups/
 *.trace
 *.private
 *.hprof
+/blog-release/
+/apps/web/app/blog/_released/
+/apps/web/app/blog/released.ts
+/apps/web/public/blog/
