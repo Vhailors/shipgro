@@ -39,8 +39,8 @@ export default function Blog() {
           </p>
           <p>
             We test on our own sites and give the date of each test. Facts about other people’s software link to the page we
-            read them on. Where our own tool is the wrong choice, the guides below say so. AI helps us write, and a person
-            reads and approves each text before it goes out. If you find a mistake, tell us through Contact and we will
+            read them on. Where our own tool is the wrong choice, the guides below say so. We use AI to draft articles and check their sources
+            before publication. If you find a mistake, tell us through Contact and we will
             correct the page and its date.
           </p>
           <ul className="blog-list">
