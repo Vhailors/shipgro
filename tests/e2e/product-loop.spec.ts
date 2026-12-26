@@ -1692,6 +1692,14 @@ test('front door: a delivered change and published preview lead to one next chan
     assert.equal((await request(hidden, undefined, foreignOwner, other)).status, 404);
   }
 
+  // PR-10: a fresh project room must connect the saved follow-up to the feedback and original release.
+  const [room] = await roomPages(base, tenant, project, owner, 1);
+  assert.ok(room.includes(`href="#${proposal}">Source proposal</a>`), 'Build links back to Grow');
+  const feedback = room.replaceAll("<!-- -->", "").split(`<aside id="${proposal}">`)[1]?.split('</aside>')[0];
+  assert.ok(feedback?.includes(`href="#change-${event.subjectId}">Original change: ${command.title}</a>`));
+  assert.ok(feedback?.includes(`href="#change-${next.subjectId}">${nextCommand.title}</a>`));
+  assert.ok(!feedback?.includes('Start as next change'), 'a started proposal cannot be started again');
+
   // Ship receipts, from the owner-approved plan's acceptance example: publish, view signed out, revoke.
   const share={op:'share',id:campaign.id}, unshare={op:'unshare',id:campaign.id};
   assert.equal((await request('grow',share,reviewer)).status,403);
