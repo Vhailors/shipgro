@@ -158,7 +158,7 @@ export default function Home() {
           <div className="w-build"><Brand /><SiteNav /></div>
           <div className="w-tend">
             <strong>Example: {t.change.title}</strong>
-            <small>Open source · Runs on your machine · <a href="#run">Run it yourself</a></small>
+            <small>Open source · Runs on your machine · <a href="#screenshots">Project screenshots</a> · <a href="#run">Run it yourself</a></small>
           </div>
           <div className="w-grow"><PlayControls /></div>
         </header>
@@ -370,6 +370,26 @@ export default function Home() {
         </RelayProvider>
       </Split>
       <div className="own">
+        <section id="screenshots" className="real w-build" tabIndex={-1} aria-labelledby="screenshots-title">
+          <p className="own-eyebrow">Project room screenshots</p>
+          <h2 className="h own-title" id="screenshots-title">What happened after signup shipped?</h2>
+          <p>
+            We released “Faster signup” to a local preview. These screenshots show the running app with test data.
+            The three visits came from our test, not customers.
+          </p>
+          <div className="shots">
+            <figure className="shot">
+              <img src="/real-run-feedback.webp" width="740" height="350" loading="lazy"
+                alt="Grow proposes a review after three consented visits and links to the release checks and Faster signup." />
+              <figcaption>Grow suggested reviewing the page. The visits alone couldn’t tell us why people came.</figcaption>
+            </figure>
+            <figure className="shot">
+              <img src="/real-run-next.webp" width="786" height="532" loading="lazy"
+                alt="Build lists Clarify signup confirmation above Faster signup, with a Source proposal link." />
+              <figcaption>We started “Clarify signup confirmation” in Build. Source proposal leads back to the evidence in Grow.</figcaption>
+            </figure>
+          </div>
+        </section>
         <RealRun />
         <RunIt name={name} source={source} />
       </div>
