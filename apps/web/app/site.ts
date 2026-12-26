@@ -66,7 +66,7 @@ export const description =
   "Follow one software change from the agents that build it, through a checked release, to what visitors did next. Self-hosted and open source.";
 
 // The date each public page's words last changed. The sitemap and the legal pages both show it.
-const updated = { "/": "2026-12-25", "/blog": "2026-12-25", "/privacy": "2026-12-25", "/terms": "2026-12-25" };
+const updated = { "/": "2026-12-25", "/blog": "2026-12-25", "/privacy": "2026-12-26", "/terms": "2026-12-25" };
 export type PublicPath = keyof typeof updated;
 export const updatedOn = (path: PublicPath) => updated[path];
 export const publicPaths = () =>

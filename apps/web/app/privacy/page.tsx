@@ -38,7 +38,9 @@ export default function Privacy() {
           <p>
             We count how often each public page is opened. Your browser tells our own site raijuna.com the page and where
             you came from: a search engine, an AI assistant, a social network, another website, another page here, or
-            directly. We store the day, the site, the page, that group and a number, for 13 months. We set no cookie for
+            directly. For social visits, your browser also sends the network name if it recognizes the link’s source
+            tag or the referring site. It sends neither the tag nor the referring address. We store the day, the site,
+            the page, the source group, the network if known and a count for 13 months. We set no cookie for
             this and store nothing about you or your device. Your IP address is used in memory for one minute, to stop
             floods. Legal basis: Art. 6 (1) (f) GDPR, our interest in knowing which pages are read.
           </p>
