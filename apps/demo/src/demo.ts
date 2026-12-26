@@ -20,6 +20,10 @@ import { checkIn, keepReceipt, readNotice } from "../../../packages/tend/src/ins
 const started = Date.now();
 const source = resolve(import.meta.dirname, "../../.."),
   home = resolve(process.env.DEMO_HOME ?? join(source, ".runtime/demo")),
+  settingsFile = join(home, "demo.json"),
+  // Pull numbers restart at 1 in a new Git server. Keep its database with that server, not with the checkout name.
+  priorSettings = existsSync(settingsFile) ? JSON.parse(readFileSync(settingsFile, "utf8")) as { pair: string; hook: string; stack?: string } : undefined,
+  stack = priorSettings ? priorSettings.stack ?? "loop-demo" : `loop-demo-${randomUUID()}`,
   tenant = "aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa",
   project = "dddddddd-dddd-4ddd-addd-dddddddddddd",
   api = "http://localhost:18080",
@@ -27,13 +31,13 @@ const source = resolve(import.meta.dirname, "../../.."),
   forgePages = "http://localhost:18083",
   // The same server by address: held places accept only a loopback address in place of a public site.
   site = "http://127.0.0.1:18083/site",
-  composeArgs = ["compose", "-p", "loop-demo", "-f", join(source, "compose.yaml"), "-f", join(source, "compose.demo.yaml"), "--profile", "runner"];
+  composeArgs = ["compose", "-p", stack, "-f", join(source, "compose.yaml"), "-f", join(source, "compose.demo.yaml"), "--profile", "runner"];
 
 const elapsed = () => `${Math.round((Date.now() - started) / 1000)}s`;
 const say = (line: string) => console.log(`[demo ${elapsed().padStart(4)}] ${line}`);
 function fail(message: string): never {
   console.error(`\nThe demo stopped: ${message}`);
-  console.error(`Its services keep running for a look: docker compose -p loop-demo logs. Stop them with npm run demo -- stop.`);
+  console.error(`Its services keep running for a look: docker compose -p ${stack} logs. Stop them with npm run demo -- stop.`);
   process.exit(1);
 }
 const git = (cwd: string, ...args: string[]) =>
@@ -52,7 +56,10 @@ const git = (cwd: string, ...args: string[]) =>
   }).trim();
 const compose = (args: string[], env: NodeJS.ProcessEnv) => spawnSync("docker", [...composeArgs, ...args], { stdio: "inherit", env: { ...process.env, ...env } }).status;
 
+if (stack !== "loop-demo" && !/^loop-demo-[0-9a-f-]{36}$/.test(stack)) fail("invalid demo project name in demo.json.");
+
 if (process.argv[2] === "stop") {
+  if (!priorSettings) process.exit(0);
   process.exit(compose(["down", "--remove-orphans"], { DEMO_HOME: home }) ?? 1);
 }
 
@@ -72,10 +79,8 @@ if (!running)
 // 2. The demo's own files, made once under .runtime/demo: settings, the App key, the Git server's repository, the
 // runner's clone of it, the runner's state and the scripted agent.
 mkdirSync(home, { recursive: true, mode: 0o700 });
-const settingsFile = join(home, "demo.json");
-if (!existsSync(settingsFile))
-  writeFileSync(settingsFile, JSON.stringify({ pair: randomBytes(32).toString("hex"), hook: randomBytes(32).toString("hex") }), { mode: 0o600 });
-const settings = JSON.parse(readFileSync(settingsFile, "utf8")) as { pair: string; hook: string };
+const settings = priorSettings ?? { stack, pair: randomBytes(32).toString("hex"), hook: randomBytes(32).toString("hex") };
+if (!priorSettings) writeFileSync(settingsFile, JSON.stringify(settings), { mode: 0o600, flag: "wx" });
 if (!existsSync(join(home, "app.pem"))) {
   const pair = generateKeyPairSync("rsa", { modulusLength: 2048 });
   writeFileSync(join(home, "app.pem"), pair.privateKey.export({ type: "pkcs1", format: "pem" }), { mode: 0o600 });
@@ -141,7 +146,7 @@ const env: NodeJS.ProcessEnv = {
 };
 
 // 3. The stack: database, object store, identity, API, worker, web app, runner and the local Git server.
-say("Starting the stack with Docker Compose. A first start pulls images, installs packages and builds the web app.");
+say(`Starting Docker Compose project ${stack}. A first start pulls images, installs packages and builds the web app.`);
 if (compose(["up", "-d", "--build", "--wait", "--wait-timeout", "900"], env) !== 0) fail("Docker Compose could not start the stack.");
 say("The stack is up.");
 
