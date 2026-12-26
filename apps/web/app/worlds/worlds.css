@@ -1635,6 +1635,8 @@ textarea {
   font: 500 .875rem "Geist Mono", "Geist Mono fallback", monospace;
   text-transform: uppercase;
 }
+#screenshots { grid-column: 1 / -1; border-bottom: 3px solid #fff; }
+#screenshots .shots { max-width: 920px; }
 .real .own-eyebrow { color: var(--acc); }
 .own-title { font-size: clamp(40px, 5vw, 64px); }
 .run-it .own-title { font-size: clamp(34px, 3.6vw, 46px); }
