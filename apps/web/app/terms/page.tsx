@@ -48,8 +48,9 @@ export default function Terms() {
       </p>
       <h2>Law</h2>
       <p>
-        The law of the operator’s country applies. If you are a consumer, you keep the protection of the mandatory law
-        of the country you live in.
+        The law of the operator’s country applies. If you are a consumer, you keep the protection of the{" "}
+        <a href="https://publications.europa.eu/resource/cellar/3db0a06f-cae9-433d-a229-dde3e68d6dc7.0006.03/DOC_1#art_6"
+          title="Rome I Regulation, Article 6(2): consumer contracts">mandatory law of the country you live in</a>.
       </p>
       <h2>Changes</h2>
       <p>When we change these terms, we change the date at the top of this page.</p>
