@@ -1013,6 +1013,8 @@ const direct=(h,p)=>new Promise(ok=>{const s=net.connect(p,h,()=>{ok('connected'
     await new Promise<void>((ok) => front.listen(0, "127.0.0.1", ok));
     t.after(() => front.close());
     const [page] = await roomPages(`http://127.0.0.1:${(front.address() as any).port}`, tenant, project, viewer, 1, { ROOM_SAVE_WAIT_MS: "10000" }, async (origin) => {
+      checkChapterLinks(await (await fetch(origin)).text());
+
       // Only the newest three diffs are shown inline; the oldest is reached through its link.
       const link = `/projects/${project}/attachments/${saved.id}?tenant=${tenant}`;
       const res = await fetch(origin + link, { headers: { cookie: `session=${viewer}` } });
@@ -1308,6 +1310,16 @@ async function press(origin: string, url: string, jar: Map<string, string>, html
   assert.equal(res.status, 303, `pressing ${action} on ${task} redirects (sent ${[...data.keys()].join(", ")})`);
   return res.headers.get("location")!;
 }
+// Homepage links must take their accessible names from the numbered text, not an ARIA override.
+function checkChapterLinks(html: string) {
+  const chapters = html.replaceAll("<!-- -->", "").matchAll(/<a\b([^>]*\bclass="chapter"[^>]*)>([^<]*)<\/a>/g);
+  const links = Array.from(chapters, ([, attrs, text]) => {
+    assert.doesNotMatch(attrs, /\baria-label(?:ledby)?=/, text.trim());
+    return [attrs.match(/href="([^"]+)"/)?.[1], text.trim()];
+  });
+  assert.deepEqual(links, [["#build", "01 / Build"], ["#tend", "02 / Tend"], ["#grow", "03 / Grow"]]);
+}
+
 async function roomPages(
   api: string,
   tenant: string,
