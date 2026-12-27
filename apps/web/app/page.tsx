@@ -165,7 +165,7 @@ export default function Home() {
         </header>
         {row("hero level", (w) => (
           <>
-            <a className="chapter" href={`#${w}`} aria-label={{ build: "Factory", tend: "Release desk", grow: "Launch kit" }[w]}>
+            <a className="chapter" href={`#${w}`}>
               0{worldOrder.indexOf(w) + 1} / {worlds[w].name}
             </a>
             <h2 className="h hx">
