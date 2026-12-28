@@ -91,6 +91,8 @@ const config = withSentryConfig(nextConfig, {
       commit(),
   },
   sourcemaps: { deleteSourcemapsAfterUpload: true },
+  // Keep error capture synchronous without shipping unused tracing and SDK debug code.
+  bundleSizeOptimizations: { excludeTracing: true, excludeDebugStatements: true },
   telemetry: false,
   silent: !process.env.CI,
 });
