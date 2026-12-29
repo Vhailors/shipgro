@@ -12,7 +12,7 @@ import {
 } from "react";
 import { motion, relay as settings, worldOrder } from "../../../../packages/design/src/tokens";
 import { chapterNames, chapterOf, relayArt, relayFrame, stopAt } from "./relayFrame";
-import { reducedQuery, useSplit } from "./Split";
+import { narrowQuery, reducedQuery, useSplit } from "./Split";
 
 type Chapter = 0 | 1 | 2 | 3;
 /** What the controls show; the position itself is read by the drawers, so a frame renders no React tree. */
@@ -340,8 +340,11 @@ export function RelayStage() {
 
   useLayoutEffect(() => {
     const page = host.current!.closest<HTMLElement>(".split")!;
+    // Split syncs its media query after hydration. The narrow grid already sizes these rows.
+    if (!narrow && matchMedia(narrowQuery).matches) return;
     const fit = () => fitRows(page, clock, shape.current);
     fit();
+    if (narrow) return;
     let frame = 0;
     const later = () => {
       cancelAnimationFrame(frame);
