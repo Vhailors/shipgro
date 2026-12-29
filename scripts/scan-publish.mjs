@@ -69,7 +69,7 @@ const provenance = new Map([
     `apps/web/public/real-fix-${shot}.webp`,
     "photographed from this repository's own demo site and project room during npm run demo",
   ]),
-  ...["room", "room-phone", "thread", "tend"].map((shot) => [
+  ...["room", "room-phone", "thread", "tend", "tend-664"].map((shot) => [
     `apps/web/public/real-run-${shot}.webp`,
     "photographed from this repository's own project room after npm run demo",
   ]),
