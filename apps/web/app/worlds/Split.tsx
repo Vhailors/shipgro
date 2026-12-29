@@ -37,7 +37,7 @@ type Api = {
 const SplitContext = createContext<Api | null>(null);
 export const useSplit = () => useContext(SplitContext);
 
-const narrowQuery = "(max-width: 767px)";
+export const narrowQuery = "(max-width: 767px)";
 export const reducedQuery = "(prefers-reduced-motion: reduce)";
 const clamp = (v: number, lo: number, hi: number) =>
   Math.max(lo, Math.min(hi, v));

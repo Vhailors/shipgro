@@ -33,11 +33,13 @@ export function Reveal() {
       // instead would leave one much taller than the screen, such as the room's terminals, waiting for ever.
       { rootMargin: "0px 0px -10% 0px" },
     );
-    for (const el of blocks) {
+    const boxes = blocks.map((el) => el.getBoundingClientRect());
+    const bottom = innerHeight;
+    for (const [index, el] of blocks.entries()) {
       Array.from(el.children).forEach((child, i) => (child as HTMLElement).style.setProperty("--n", String(i)));
-      const box = el.getBoundingClientRect();
+      const box = boxes[index]!;
       // A block in a closed lane has no box yet; it enters when its lane opens.
-      const unseen = box.top >= innerHeight || (box.width === 0 && box.height === 0);
+      const unseen = box.top >= bottom || (box.width === 0 && box.height === 0);
       if (!unseen) {
         show(el, false);
         continue;

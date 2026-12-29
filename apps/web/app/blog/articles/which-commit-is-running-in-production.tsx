@@ -91,6 +91,8 @@ function Body() {
       <figure>
         <img
           src="/real-run-tend.webp"
+          srcSet="/real-run-tend-664.webp 664w, /real-run-tend.webp 764w"
+          sizes="auto, (max-width: 432px) calc(100vw - 32px), 400px"
           width="764"
           height="1020"
           loading="lazy"
