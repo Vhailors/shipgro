@@ -1,3 +1,5 @@
+import { supportOrigin } from "../support/stripe";
+
 /** What a visitor needs and types to run the demo. The commands are the README's quickstart. */
 export function RunIt({ name, source }: { name: string; source: string | null }) {
   return (
@@ -29,6 +31,7 @@ export function RunIt({ name, source }: { name: string; source: string | null })
           GitHub, or want agents to merge without a person’s approval.
         </p>
         {source && <a className="btn" href={source}>Read the source</a>}
+        {supportOrigin() && <p><a href="/support">Optional team setup and support · €99 a month (test only)</a></p>}
       </div>
     </section>
   );
