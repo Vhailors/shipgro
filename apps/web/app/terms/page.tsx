@@ -33,7 +33,7 @@ export default function Terms() {
       <h2>Software and content</h2>
       <p>
         {source ? <>The software’s <a href={source}>source code</a> is</> : "The software is"} available under the{" "}
-        <a href="https://www.gnu.org/licenses/agpl-3.0.html">GNU Affero General Public License, version 3</a>, with the exceptions its notice file lists. That licence, not these
+        <a href="https://github.com/Vhailors/shipgro/blob/master/LICENSE">GNU Affero General Public License, version 3</a>, with the exceptions its notice file lists. That licence, not these
         terms, governs copying, changing and running it.
       </p>
       <h2>Liability</h2>
