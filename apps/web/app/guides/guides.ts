@@ -13,7 +13,7 @@ import { guide as verifyRelease } from "./pages/verify-a-release-and-open-an-inc
 export type Guide = Omit<Post, "date" | "updated">;
 
 // The day all nine went live. A guide whose words change later gets its own `updated` here.
-const published = { date: "2026-12-25", updated: "2026-12-25" };
+const published = { date: "2026-12-25", updated: "2026-12-27" };
 
 export const guides: Post[] = [
   sandboxTool, openhands, devin, orchestrators, agentsThatOpenDrafts, codeReview, verifyRelease, launchResults, cost,
