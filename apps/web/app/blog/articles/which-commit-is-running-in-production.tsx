@@ -143,6 +143,6 @@ export const post: Post = {
   description:
     "Ask the running site, not the deployment tool: put the commit in a response header and compare it with the one you approved. With commands to copy.",
   date: "2026-12-23",
-  updated: "2026-12-25",
+  updated: "2026-12-27",
   Body,
 };
