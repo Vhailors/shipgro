@@ -34,9 +34,12 @@ export function articlePages(posts: Post[], path: Path, section: ReactNode) {
     generateStaticParams: () => posts.map(({ slug }) => ({ slug })),
     generateMetadata: async (props: Props) => {
       const post = await find(props);
-      // A search result shows about 60 characters of a title, so a long one goes without the site's name.
-      const title = `${post.title} · ${displayName()}`;
-      return pageMetadata(path(post), title.length > 60 ? post.title : title, post.description, "article");
+      // Keep the full question on the page and the exact quoted error in search results.
+      const title = post.title.length > 60 && post.title.endsWith(" after a deploy?")
+        ? post.title.replace(/^Why does my website /, "Why does my site ").replace(/^Why (“.+” after a deploy)\?$/, "$1")
+        : post.title;
+      const branded = `${title} · ${displayName()}`;
+      return pageMetadata(path(post), branded.length > 60 ? title : branded, post.description, "article");
     },
     Page: async (props: Props) => {
       const post = await find(props);
