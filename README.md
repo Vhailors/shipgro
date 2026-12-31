@@ -152,6 +152,14 @@ The Contact button and its panel appear only at the addresses `apps/web/app/site
 
 The footer and the structured data name Raijuna as the maker and publisher. If you publish a changed copy, set `maker` in `apps/web/app/site.ts` to yourself, profiles included.
 
+### Optional team support rehearsal
+
+All software stays free and open source. The optional €99 monthly subscription covers help setting up and troubleshooting one team’s self-hosted installation, not hosting or access to features. This test creates no service order and never calls the entitlement hook.
+
+For local development set `SHIPGRO_SUPPORT_TEST_ORIGIN` to the exact loopback origin (for example `http://localhost:3000`) before starting the web app. On a private Vercel preview only the exact HTTPS deployment origin is accepted. Set the origin before building and at runtime. Leave it unset to hide the link under “Run it yourself” and disable `/support`. Vercel production always disables it.
+
+Checkout also requires a server-only `SHIPGRO_STRIPE_TEST_KEY` with Checkout Session read and write access. Only Stripe test keys work. Use ordinary Stripe Checkout, not Managed Payments. Use test details only. Returning from checkout verifies the paid test session with Stripe; closing checkout does not cancel an existing subscription. Cancel the test subscription in the Stripe sandbox under Billing → Subscriptions (metadata `app=shipgro`, `service=team-support`).
+
 ## Error reporting
 
 The web app, API, worker and runner can report errors to a Sentry project of your own. Nothing is sent unless `SENTRY_DSN` holds that project's client address and `SENTRY_ENVIRONMENT` is `production` or `preview` (on Vercel, `VERCEL_ENV` stands in); a local preview, a self-hosted copy without `SENTRY_DSN` or a test run sends nothing. Set both on each deployed service, and on the web app before `next build`, since the browser bundle reads them at build time. Each event carries the release from `SENTRY_RELEASE`, falling back to the commit when Git is available, and an `app` tag naming the service.
