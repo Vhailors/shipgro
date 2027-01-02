@@ -36,7 +36,7 @@ const homeFacts = (name: string, source: string | null) => (site: string) => {
         runtimePlatform: "Linux",
         isAccessibleForFree: true,
         offers: { "@type": "Offer", price: "0", priceCurrency: "USD" },
-        license: "https://www.gnu.org/licenses/agpl-3.0.html",
+        license: "https://github.com/Vhailors/shipgro/blob/master/LICENSE",
         ...(source ? { codeRepository: source } : {}),
         publisher: by,
       },
