@@ -131,6 +131,7 @@ services:
       - ./apps/web/package.json:/app/apps/web/package.json:ro
       - ./apps/web/tsconfig.json:/app/apps/web/tsconfig.json:ro
       - ./apps/web/next.config.ts:/app/apps/web/next.config.ts:ro
+      - ./apps/web/prepare-blog.mjs:/app/apps/web/prepare-blog.mjs:ro
       - ./apps/web/instrumentation.ts:/app/apps/web/instrumentation.ts:ro
       - ./apps/web/instrumentation-client.ts:/app/apps/web/instrumentation-client.ts:ro
       - ./apps/web/sentry.server.config.ts:/app/apps/web/sentry.server.config.ts:ro
